@@ -386,6 +386,91 @@ def format_phone_number(phone: str) -> dict[str, Any]:
     return {"valid": False, "type": None, "formatted": None, "normalized": d, "reason": "한국 전화번호 형식이 아닙니다"}
 
 
+# ---------- 한국어 텍스트 도구 ----------
+
+_CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
+_JUNG = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ"
+_JONG = [""] + list("ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ")
+_JONG_INDEX = {j: i for i, j in enumerate(_JONG) if j}
+_JUNG_INDEX = {j: i for i, j in enumerate(_JUNG)}
+_CHO_INDEX = {j: i for i, j in enumerate(_CHO)}
+
+
+def _is_syllable(ch: str) -> bool:
+    return 0xAC00 <= ord(ch) <= 0xD7A3
+
+
+@server.tool()
+def korean_text_stats(text: str) -> dict[str, Any]:
+    """한국어 글의 글자·단어·줄 수를 센다 — 분량 확인·보고서 작성용.
+
+    Returns:
+        chars_with_spaces, chars_without_spaces, words, lines, hangul_syllables, bytes_utf8
+    """
+    return {
+        "chars_with_spaces": len(text),
+        "chars_without_spaces": sum(1 for ch in text if not ch.isspace()),
+        "words": len(text.split()),
+        "lines": len(text.splitlines()), 
+        "hangul_syllables": sum(1 for ch in text if _is_syllable(ch)),
+        "bytes_utf8": len(text.encode("utf-8")),
+    }
+
+
+@server.tool()
+def extract_choseong(text: str) -> dict[str, Any]:
+    """한글 문자열에서 초성만 뽑는다 — 검색·재미 도구. 예: "한글 사랑" → "ㅎㄱ ㅅㄹ" (한글 아닌 글자는 그대로)."""
+    out = []
+    for ch in text:
+        if _is_syllable(ch):
+            out.append(_CHO[(ord(ch) - 0xAC00) // 588])
+        else:
+            out.append(ch)
+    return {"text": text, "choseong": "".join(out)}
+
+
+@server.tool()
+def split_jamo(text: str) -> dict[str, Any]:
+    """한글 음절을 호환 자모로 풀어 쓴다 — 검색 인덱싱·정렬·초성 검색용. 예: "한글" → "ㅎㅏㄴ ㄱㅡㄹ"."""
+    out = []
+    for ch in text:
+        if _is_syllable(ch):
+            code = ord(ch) - 0xAC00
+            cho = code // 588
+            jung = (code % 588) // 28
+            jong = code % 28
+            out.append(_CHO[cho] + _JUNG[jung] + _JONG[jong])
+        else:
+            out.append(ch)
+    return {"text": text, "jamo": "".join(out)}
+
+
+@server.tool()
+def join_jamo(jamo: str) -> dict[str, Any]:
+    """호환 자모를 한글 음절로 다시 모은다 — split_jamo의 역방향(간단한 규칙만 지원). 예: "ㅎㅏㄴ" → "한"."""
+    out = []
+    i = 0
+    n = len(jamo)
+    while i < n:
+        c = jamo[i]
+        if c in _CHO_INDEX and i + 1 < n and jamo[i + 1] in _JUNG_INDEX:
+            cho = _CHO_INDEX[c]
+            jung = _JUNG_INDEX[jamo[i + 1]]
+            i += 2
+            jong = 0
+            if i < n and jamo[i] in _JONG_INDEX:
+                # 다음 글자로도 읽힐 수 있으므로, 뒤에 모음이 오면 종성으로 쓰지 않는다
+                nxt_is_vowel = (i + 1 < n and jamo[i + 1] in _JUNG_INDEX)
+                if not nxt_is_vowel:
+                    jong = _JONG_INDEX[jamo[i]]
+                    i += 1
+            out.append(chr(0xAC00 + cho * 588 + jung * 28 + jong))
+        else:
+            out.append(c)
+            i += 1
+    return {"jamo": jamo, "text": "".join(out)}
+
+
 if __name__ == "__main__":
     transport = os.environ.get("HWPX_MCP_TRANSPORT") or (
         "streamable-http" if os.environ.get("PORT") else "stdio"
