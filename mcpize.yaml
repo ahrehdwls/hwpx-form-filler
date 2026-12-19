@@ -1,0 +1,38 @@
+# MCPize manifest - https://mcpize.com
+version: 1
+name: hwpx-form-filler
+description: |-
+  한글(HWPX) 양식 자동 채우기 MCP 서버. 양식을 받아 누름틀(필드)과 표의 빈 칸에 값을 채워
+  제출용 HWPX로 돌려준다. 공공기관·학교·회사의 한글 서식 작성에 쓴다.
+runtime: python
+entry: server.py
+build:
+  install: pip install -r requirements.txt
+startCommand:
+  type: http
+  command: python server.py
+  args: []
+pricing:
+  protocol: "x402"
+  network: "base"
+  recipient: "0x8b1DBde7f7b6f9A11227dc96Ad5d0C30baB59FF9"
+  asset: "usdc"
+  tools:
+    - name: "fill_form_packed"
+      price: "0.02"
+      description: "hwpx(base64) 양식의 누름틀·표 칸을 채워 hwpx(base64)로 돌려줌"
+    - name: "analyze_form_packed"
+      price: "0.01"
+      description: "hwpx(base64)의 누름틀·표·빈 칸 구조를 읽어 돌려줌"
+    - name: "read_text"
+      price: "0.01"
+      description: "문서 본문을 텍스트로 추출함"
+    - name: "analyze_form"
+      price: "0.01"
+      description: "양식 파일 경로로 누름틀·표·빈 칸 구조를 읽음"
+    - name: "fill_fields"
+      price: "0.02"
+      description: "양식 파일의 누름틀을 이름→값으로 채워 새 파일로 저장"
+    - name: "fill_cells"
+      price: "0.02"
+      description: "표의 칸에 값을 씀 (양식 파일 경로 기반)"
