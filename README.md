@@ -33,7 +33,7 @@ Add the gateway as a remote MCP server (an API key from MCPize is required once 
 
 - **Free tier**: 300 calls/month
 - **Pro**: $9/month, 5,000 calls
-- **Pay per call (x402, USDC on Base)**: $0.01 `analyze_form_packed` / `read_text`, $0.02 `fill_form_packed` / `fill_fields` / `fill_cells`
+- **Pay per call (x402, USDC on Base)**: $0.01 `analyze_form_packed` / `read_text` / `analyze_form` / `amount_to_korean` / `check_business_number` / `format_phone_number`, $0.02 `fill_form_packed` / `fill_fields` / `fill_cells`
 
 Typical flow: send the form to `analyze_form_packed` → fill fields and/or cells with `fill_form_packed` →
 the response contains `hwpx_base64` (the filled document) and a `report` with `verified` per field.
