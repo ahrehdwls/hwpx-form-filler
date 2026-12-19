@@ -1,0 +1,17 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ahrehdwls/hwpx-form-filler",
+  "title": "HWPX Form Filler",
+  "description": "Hosted MCP server that fills Korean HWPX (Hangul word processor) forms: reads a .hwpx document, finds its named fields (누름틀) and tables, fills values, re-reads to verify, and returns the filled .hwpx. Tools: analyze_form, fill_fields, fill_cells, read_text, plus base64 packed variants for remote clients.",
+  "repository": {
+    "url": "https://github.com/ahrehdwls/hwpx-form-filler",
+    "source": "github"
+  },
+  "version": "1.0.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://hwpx-form-filler.mcpize.run"
+    }
+  ]
+}
