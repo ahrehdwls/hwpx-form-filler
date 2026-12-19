@@ -43,6 +43,35 @@ Add the gateway as a remote MCP server (an API key from MCPize is required once 
 Typical flow: send the form to `analyze_form_packed` → fill fields and/or cells with `fill_form_packed` →
 the response contains `hwpx_base64` (the filled document) and a `report` with `verified` per field.
 
+## Worked example (no sign-up needed)
+
+`samples/form_test.hwpx` in this repo is a small form with three named fields and a 2×2 table.
+The call and the answer look like this (base64 bodies trimmed):
+
+```
+analyze_form_packed  ->  fields:  [{"name": "성명", "guide": "이름을 입력하세요"}, ...]
+                         blank_cells: [{"table": 0, "row": 0, "col": 1, "label_left": "신청 항목"}, ...]
+
+fill_form_packed( fields={"성명": "김하늘", "소속": "하늘상회", "연락처": "010-0000-1111"},
+                  cells=[{"table": 0, "row": 0, "col": 1, "value": "사업자 등록"}] )
+
+  ->  report.fields:
+        "ok": true,
+        "verified": {"성명": true, "소속": true, "연락처": true},
+        "failed": [],
+        "notFound": [],
+        "message": "모든 값이 문서에 들어간 것을 다시 읽어 확인했습니다."
+      hwpx_base64: <the filled form>
+      text: "신청서 (테스트 양식) / 성명: 김하늘 / 소속: 하늘상회 / 연락처: 010-0000-1111 ..."
+```
+
+What happens when something does not match:
+
+- A field name that is not on the form is listed in `notFound` — the server never guesses a similar field and never silently drops it. It is not filled.
+- A value that does not read back as sent is listed in `failed`, `ok` becomes `false`, and `message` names the fields.
+- There is no silent retry or auto-repair: what the server could not confirm is reported, not rewritten.
+- Honest limit: `fill_cells` (table cells) writes by `(table, row, col)` and does not re-read after writing; only `fill_fields` / `fill_form_packed` report `verified` / `failed`.
+
 ## Local usage (stdio)
 
 ```bash
