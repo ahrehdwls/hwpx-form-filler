@@ -3,7 +3,8 @@ version: 1
 name: hwpx-form-filler
 description: |-
   한글(HWPX) 양식 자동 채우기 MCP 서버. 양식을 받아 누름틀(필드)과 표의 빈 칸에 값을 채워
-  제출용 HWPX로 돌려준다. 공공기관·학교·회사의 한글 서식 작성에 쓴다.
+  제출용 HWPX로 돌려준다. 공공기관·학교·회사의 한글 서식 작성에 쓰고,
+  금액 한글 표기(일금 …원정)·사업자등록번호 검증·전화번호 정리 도우미 도구도 함께 제공한다.
 runtime: python
 entry: server.py
 build:
