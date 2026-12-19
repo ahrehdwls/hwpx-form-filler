@@ -1,0 +1,64 @@
+"""MCP 클라이언트로 이 서버를 stdio로 띄워 도구를 차례로 불러 보는 점검 스크립트."""
+import asyncio, json, sys
+from mcp.client.stdio import StdioServerParameters, stdio_client
+from mcp.client.session import ClientSession
+
+SAMPLE = "samples/form_test.hwpx"
+OUT = "samples/form_test_mcp.hwpx"
+
+
+async def main():
+    params = StdioServerParameters(
+        command="sys.executable",
+        args=["server.py"],
+    )
+    async with stdio_client(params) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            tools = await session.list_tools()
+            print("TOOLS:", [t.name for t in tools.tools])
+
+            r = await session.call_tool("analyze_form", {"file_path": SAMPLE})
+            analyze = json.loads(r.content[0].text)
+            print("ANALYZE fields:", analyze["fields"])
+            print("ANALYZE blank_cells:", analyze["blank_cells"])
+
+            r = await session.call_tool("fill_fields", {
+                "file_path": SAMPLE,
+                "values": {"성명": "김하늘", "소속": "하늘상회", "연락처": "010-0000-1111"},
+                "output_path": OUT,
+            })
+            print("FILL_FIELDS:", r.content[0].text[:600])
+
+            r = await session.call_tool("fill_cells", {
+                "file_path": OUT,
+                "edits": [
+                    {"table": 0, "row": 0, "col": 1, "value": "사업자 등록"},
+                    {"table": 0, "row": 1, "col": 1, "value": "신규 신청"},
+                ],
+                "output_path": OUT,
+            })
+            print("FILL_CELLS:", r.content[0].text[:600])
+
+            r = await session.call_tool("read_text", {"file_path": OUT})
+            print("READ_TEXT:", json.loads(r.content[0].text)["text"])
+
+            # 호스팅용(base64) 도구 점검
+            import base64
+            packed_in = base64.b64encode(open(SAMPLE, "rb").read()).decode()
+            r = await session.call_tool("analyze_form_packed", {"hwpx_base64": packed_in})
+            print("PACKED analyze blank_cells:", json.loads(r.content[0].text)["blank_cells"])
+            r = await session.call_tool("fill_form_packed", {
+                "hwpx_base64": packed_in,
+                "fields": {"성명": "박서준", "소속": "별빛상점", "연락처": "010-2222-3333"},
+                "cells": [{"table": 0, "row": 0, "col": 1, "value": "품목 추가"}],
+                "include_text": True,
+            })
+            packed = json.loads(r.content[0].text)
+            print("PACKED verified:", packed["report"]["fields"]["verified"], "|", packed["report"]["cells"]["edits"])
+            print("PACKED text:", packed["text"][:120].replace("\n", " / "))
+            open("samples/form_test_packed.hwpx", "wb").write(base64.b64decode(packed["hwpx_base64"]))
+            print("PACKED saved, bytes:", len(base64.b64decode(packed["hwpx_base64"])))
+
+
+asyncio.run(main())
