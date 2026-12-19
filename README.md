@@ -26,9 +26,11 @@ re-reads the document to verify each value landed, and returns the filled `.hwpx
 | `korean_text_stats` | Count characters (with/without spaces), words, lines, Hangul syllables and UTF-8 bytes |
 | `extract_choseong` | Extract Hangul initial consonants (초성): `한글 사랑` → `ㅎㄱ ㅅㄹ` |
 | `split_jamo` / `join_jamo` | Split Hangul syllables into compatibility jamo (`한글` → `ㅎㅏㄴㄱㅡㄹ`) and join them back |
+| `korean_holidays` | List Korean public holidays for a year (incl. substitute holidays); `weekday_only` to skip weekends. Based on 관공서의 공휴일에 관한 규정 (2026-05-01, incl. 노동절·제헌절) |
+| `korean_business_day` | Check whether a date is a Korean business day and add/subtract business days: `2026-12-24` + 1 → `2026-12-28` (skips Christmas and the weekend) |
 
 The `*` path tools take a local file path (stdio mode). The `*_packed` tools take base64 and are what the hosted endpoint serves.
-The last six are small Korean paperwork/text helpers that run with no external API.
+The last eight are small Korean paperwork/text/date helpers that run with no external API. Holiday dates come from the `holidays` package; temporary holidays declared ad hoc by the government may not be included.
 
 ## Hosted usage
 
@@ -36,7 +38,7 @@ Add the gateway as a remote MCP server (an API key from MCPize is required once 
 
 - **Free tier**: 300 calls/month
 - **Pro**: $9/month, 5,000 calls
-- **Pay per call (x402, USDC on Base)**: $0.01 `analyze_form_packed` / `read_text` / `analyze_form` / `amount_to_korean` / `check_business_number` / `format_phone_number` / `korean_text_stats` / `extract_choseong` / `split_jamo` / `join_jamo` / `check_business_number` / `format_phone_number`, $0.02 `fill_form_packed` / `fill_fields` / `fill_cells`
+- **Pay per call (x402, USDC on Base)**: $0.01 `analyze_form_packed` / `read_text` / `analyze_form` / `amount_to_korean` / `check_business_number` / `format_phone_number` / `korean_text_stats` / `extract_choseong` / `split_jamo` / `join_jamo` / `korean_holidays` / `korean_business_day`, $0.02 `fill_form_packed` / `fill_fields` / `fill_cells`
 
 Typical flow: send the form to `analyze_form_packed` → fill fields and/or cells with `fill_form_packed` →
 the response contains `hwpx_base64` (the filled document) and a `report` with `verified` per field.
