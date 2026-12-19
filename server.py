@@ -103,11 +103,17 @@ def _fill_fields(src: Path, values: dict[str, str], out: Path) -> dict[str, Any]
     with HwpxDocument.open(str(out)) as d2:
         current = {f.name: ("" if f.is_placeholder else (f.value or "")) for f in d2.fields.all}
     verified = {k: (current.get(k) == v) for k, v in present.items()}
+    failed = [k for k, ok in verified.items() if not ok]
     return {
         "output": str(out),
+        "ok": not failed,
         "filled": [{"name": k, "value": v} for k, v in present.items()],
         "notFound": not_found,
         "verified": verified,
+        "failed": failed,
+        "message": "모든 값이 문서에 들어간 것을 다시 읽어 확인했습니다." if not failed else (
+            "다시 읽어 보니 다음 필드의 값이 들어가지 않았습니다: " + ", ".join(failed)
+        ),
     }
 
 
@@ -230,7 +236,12 @@ def fill_form_packed(
                 report["cells"] = _fill_cells(cur, cells, step2)
                 cur = step2
             out = base64.b64encode(cur.read_bytes()).decode("ascii")
-            result: dict[str, Any] = {"hwpx_base64": out, "report": report}
+            ok_all = True
+            if "fields" in report:
+                ok_all = ok_all and bool(report["fields"].get("ok", True))
+            result: dict[str, Any] = {"hwpx_base64": out, "report": report, "ok": ok_all}
+            if "fields" in report and not report["fields"].get("ok", True):
+                result["message"] = report["fields"].get("message", "")
             if include_text:
                 result["text"] = _read_text(cur)["text"]
             return result
