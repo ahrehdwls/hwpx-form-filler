@@ -20,8 +20,12 @@ re-reads the document to verify each value landed, and returns the filled `.hwpx
 | `read_text` | Return the document's plain text |
 | `analyze_form_packed` | Same as `analyze_form`, but takes the `.hwpx` as base64 — for remote clients |
 | `fill_form_packed` | Same as `fill_fields` + `fill_cells`, taking and returning `.hwpx` as base64 |
+| `amount_to_korean` | Convert a KRW integer to Korean words: `12345678` → `일금 일천이백삼십사만오천육백칠십팔원정` (with comma-formatted number) |
+| `check_business_number` | Validate a Korean business registration number (10 digits, checksum) and normalize to `120-86-00746` |
+| `format_phone_number` | Normalize a Korean phone number to hyphen form and tell mobile / Seoul / regional / representative number |
 
 The `*` path tools take a local file path (stdio mode). The `*_packed` tools take base64 and are what the hosted endpoint serves.
+The last three are small paperwork helpers that run with no external API.
 
 ## Hosted usage
 
