@@ -9,11 +9,13 @@
 from __future__ import annotations
 
 import base64
+import datetime as _dt
 import os
 import tempfile
 from pathlib import Path
 from typing import Any
 
+import holidays as _holidays
 from hwpx import HwpxDocument
 from mcp.server.mcpserver import MCPServer
 
@@ -25,7 +27,8 @@ server = MCPServer(
         "결과는 read_text로 확인할 수 있습니다. 파일을 직접 못 주고 내용만 있다면 "
         "analyze_form_packed / fill_form_packed에 hwpx를 base64로 넘기세요. "
         "서류 작성에 쓰이는 도우미 도구도 있습니다: amount_to_korean(금액 한글 표기), "
-        "check_business_number(사업자등록번호 검증), format_phone_number(전화번호 정리)."
+        "check_business_number(사업자등록번호 검증), format_phone_number(전화번호 정리), "
+        "korean_holidays(한국 공휴일 목록), korean_business_day(영업일 계산)."
     ),
 )
 
@@ -469,6 +472,148 @@ def join_jamo(jamo: str) -> dict[str, Any]:
             out.append(c)
             i += 1
     return {"jamo": jamo, "text": "".join(out)}
+
+
+
+
+# ---------- 한국 공휴일·영업일 ----------
+_WEEKDAY_KO = ["월", "화", "수", "목", "금", "토", "일"]
+_NAME_FIX = {
+    "신정연휴": "1월 1일(새해)",
+    "삼일절": "3·1절",
+    "기독탄신일": "기독탄신일(크리스마스)",
+    "지방선거일": "전국동시지방선거일",
+    "부처님오신날": "부처님 오신 날",
+}
+_CAL_CACHE: dict[int, dict[_dt.date, tuple[str, bool]]] = {}
+_HOLIDAY_NOTE = (
+    "「관공서의 공휴일에 관한 규정」(2026-05-01 시행: 노동절·제헌절 공휴일 포함) 기준입니다. "
+    "정부가 수시로 지정하는 임시공휴일은 반영되지 않을 수 있습니다."
+)
+
+
+def _holiday_map(year: int) -> dict[_dt.date, tuple[str, bool]]:
+    if year not in _CAL_CACHE:
+        cal = _holidays.SouthKorea(years=[year])
+        m: dict[_dt.date, tuple[str, bool]] = {}
+        for d, raw in cal.items():
+            if d.year != year:
+                continue
+            is_sub = "대체" in raw
+            base = raw.replace("대체 휴일", "").replace("대체공휴일", "").strip()
+            base = _NAME_FIX.get(base, base)
+            name = f"{base} 대체공휴일" if is_sub else base
+            m[d] = (name, is_sub)
+        _CAL_CACHE[year] = m
+    return _CAL_CACHE[year]
+
+
+def _parse_date(value: str) -> _dt.date:
+    try:
+        return _dt.date.fromisoformat(str(value).strip())
+    except Exception as exc:  # noqa: BLE001
+        raise ValueError("날짜는 YYYY-MM-DD 형식이어야 합니다 (예: 2026-12-25)") from exc
+
+
+def _is_business(d: _dt.date) -> bool:
+    if d.weekday() >= 5:
+        return False
+    if d.year < 1900 or d.year > 2100:
+        raise ValueError("1900~2100년 사이 날짜만 지원합니다")
+    return d not in _holiday_map(d.year)
+
+
+@server.tool()
+def korean_holidays(year: int, weekday_only: bool = False) -> dict[str, Any]:
+    """한국 공휴일 목록을 돌려준다 — 토·일과 겹친 공휴일과 대체공휴일을 포함.
+
+    Args:
+        year: 양력 연도 (예: 2026)
+        weekday_only: True면 토·일과 겹친 날을 빼고 '평일 공휴일'만 돌려준다
+
+    Returns:
+        year, count, weekday_holiday_count, holidays: [{date, weekday, name, is_substitute, is_weekend}], note
+    """
+    if isinstance(year, bool) or not isinstance(year, int) or year < 1900 or year > 2100:
+        raise ValueError("year는 1900~2100 사이 정수여야 합니다")
+    rows = []
+    weekday_count = 0
+    for d in sorted(_holiday_map(year)):
+        name, is_sub = _holiday_map(year)[d]
+        weekend = d.weekday() >= 5
+        if not weekend:
+            weekday_count += 1
+        if weekday_only and weekend:
+            continue
+        rows.append({
+            "date": d.isoformat(),
+            "weekday": _WEEKDAY_KO[d.weekday()],
+            "name": name,
+            "is_substitute": is_sub,
+            "is_weekend": weekend,
+        })
+    return {
+        "year": year,
+        "count": len(rows),
+        "weekday_holiday_count": weekday_count,
+        "holidays": rows,
+        "note": _HOLIDAY_NOTE,
+    }
+
+
+@server.tool()
+def korean_business_day(date: str, offset_days: int = 0) -> dict[str, Any]:
+    """날짜가 한국 영업일(평일이고 공휴일이 아님)인지 알려 주고, offset_days만큼 영업일을 더한 날짜를 계산한다.
+
+    예: date="2026-12-24", offset_days=1 → 12월 25일(크리스마스)을 건너뛰고 2026-12-28.
+    offset_days가 음수면 거꾸로 영업일을 센다.
+
+    Args:
+        date: 기준 날짜 (YYYY-MM-DD)
+        offset_days: 더할 영업일 수 (0이면 그 날이 영업일인지만 확인)
+
+    Returns:
+        date, weekday, is_business_day, holiday (공휴일 이름 또는 null),
+        result_date (offset_days가 0이 아니면 계산된 날짜), skipped (건너뛴 비영업일 목록)
+    """
+    d0 = _parse_date(date)
+    if isinstance(offset_days, bool) or not isinstance(offset_days, int):
+        raise ValueError("offset_days는 정수여야 합니다")
+    if abs(offset_days) > 3660:
+        raise ValueError("offset_days는 -3660~3660 사이여야 합니다")
+    hmap = _holiday_map(d0.year)
+    hol = hmap.get(d0)
+    result = {
+        "date": d0.isoformat(),
+        "weekday": _WEEKDAY_KO[d0.weekday()],
+        "is_business_day": _is_business(d0),
+        "holiday": hol[0] if hol else None,
+        "is_substitute": hol[1] if hol else False,
+    }
+    if offset_days == 0:
+        return result
+    step = 1 if offset_days > 0 else -1
+    remaining = abs(offset_days)
+    d = d0
+    skipped: list[dict[str, str]] = []
+    while remaining > 0:
+        d = d + _dt.timedelta(days=step)
+        if _is_business(d):
+            remaining -= 1
+        elif len(skipped) < 40:
+            hm = _holiday_map(d.year).get(d)
+            if hm:
+                why = hm[0]
+            elif d.weekday() >= 5:
+                why = "주말"
+            else:
+                why = "휴무"
+            skipped.append({"date": d.isoformat(), "reason": why})
+    result["result_date"] = d.isoformat()
+    result["result_weekday"] = _WEEKDAY_KO[d.weekday()]
+    result["skipped"] = skipped
+    result["note"] = _HOLIDAY_NOTE
+    return result
 
 
 if __name__ == "__main__":
