@@ -23,9 +23,12 @@ re-reads the document to verify each value landed, and returns the filled `.hwpx
 | `amount_to_korean` | Convert a KRW integer to Korean words: `12345678` → `일금 일천이백삼십사만오천육백칠십팔원정` (with comma-formatted number) |
 | `check_business_number` | Validate a Korean business registration number (10 digits, checksum) and normalize to `120-86-00746` |
 | `format_phone_number` | Normalize a Korean phone number to hyphen form and tell mobile / Seoul / regional / representative number |
+| `korean_text_stats` | Count characters (with/without spaces), words, lines, Hangul syllables and UTF-8 bytes |
+| `extract_choseong` | Extract Hangul initial consonants (초성): `한글 사랑` → `ㅎㄱ ㅅㄹ` |
+| `split_jamo` / `join_jamo` | Split Hangul syllables into compatibility jamo (`한글` → `ㅎㅏㄴㄱㅡㄹ`) and join them back |
 
 The `*` path tools take a local file path (stdio mode). The `*_packed` tools take base64 and are what the hosted endpoint serves.
-The last three are small paperwork helpers that run with no external API.
+The last six are small Korean paperwork/text helpers that run with no external API.
 
 ## Hosted usage
 
