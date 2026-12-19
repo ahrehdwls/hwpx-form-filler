@@ -23,7 +23,9 @@ server = MCPServer(
         "한글(HWPX) 양식을 채워 주는 서버입니다. 먼저 analyze_form으로 양식의 누름틀과 "
         "표 구조를 읽고, fill_fields로 누름틀을, fill_cells로 표의 빈 칸을 채우세요. "
         "결과는 read_text로 확인할 수 있습니다. 파일을 직접 못 주고 내용만 있다면 "
-        "analyze_form_packed / fill_form_packed에 hwpx를 base64로 넘기세요."
+        "analyze_form_packed / fill_form_packed에 hwpx를 base64로 넘기세요. "
+        "서류 작성에 쓰이는 도우미 도구도 있습니다: amount_to_korean(금액 한글 표기), "
+        "check_business_number(사업자등록번호 검증), format_phone_number(전화번호 정리)."
     ),
 )
 
@@ -224,10 +226,7 @@ def fill_form_packed(
                 report["fields"] = _fill_fields(cur, fields, step1)
                 cur = step1
             if cells:
-                if not fields:
-                    step2 = tmp / "s2.hwpx"
-                else:
-                    step2 = tmp / "s2.hwpx"
+                step2 = tmp / "s2.hwpx"
                 report["cells"] = _fill_cells(cur, cells, step2)
                 cur = step2
             out = base64.b64encode(cur.read_bytes()).decode("ascii")
@@ -237,6 +236,143 @@ def fill_form_packed(
             return result
     except Exception as exc:
         return {"error": f"{type(exc).__name__}: {exc}"}
+
+
+# ---------- 한글 서류 도우미 도구 ----------
+
+_SINO = ["", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"]
+_UNITS = ["", "십", "백", "천"]
+_GROUPS = ["", "만", "억", "조"]
+
+
+def _four_digits_to_korean(n: int) -> str:
+    out = []
+    for pos in range(3, -1, -1):
+        d = (n // (10 ** pos)) % 10
+        if d:
+            out.append(_SINO[d] + _UNITS[pos])
+    return "".join(out)
+
+
+def _number_to_korean(n: int) -> str:
+    if n == 0:
+        return "영"
+    parts = []
+    g = 0
+    while n > 0:
+        four = n % 10000
+        if four:
+            parts.append(_four_digits_to_korean(four) + _GROUPS[g])
+        n //= 10000
+        g += 1
+    return "".join(reversed(parts))
+
+
+@server.tool()
+def amount_to_korean(amount: int) -> dict[str, Any]:
+    """원 단위 금액(정수)을 한글 표기로 바꾼다 — 계약서·세금계산서·영수증용.
+
+    Returns:
+        amount: 원래 정수
+        formatted: 쉼표 표기("1,234,567")
+        korean: "일백이십삼만사천오백육십칠"
+        formal: "일금 일백이십삼만사천오백육십칠원정" (공식 문서용)
+    """
+    if isinstance(amount, bool) or not isinstance(amount, int):
+        raise ValueError("amount는 원 단위 정수여야 합니다")
+    if amount < 0:
+        raise ValueError("금액은 0 이상이어야 합니다")
+    if amount >= 10 ** 16:
+        raise ValueError("1경(10^16) 미만 금액만 지원합니다")
+    words = _number_to_korean(amount)
+    return {
+        "amount": amount,
+        "formatted": f"{amount:,}",
+        "korean": words,
+        "formal": f"일금 {words}원정",
+    }
+
+
+@server.tool()
+def check_business_number(business_number: str) -> dict[str, Any]:
+    """한국 사업자등록번호의 형식과 체크섬(검증번호)을 확인한다.
+
+    Args:
+        business_number: "120-86-00746" 또는 "1208600746"
+
+    Returns:
+        valid: 형식과 체크섬이 맞는지
+        normalized: "120-86-00746" 형태로 정리한 값
+        checksum_ok: 체크섬 일치 여부
+        note: 실제 등록 여부는 국세청 사업자등록정보 API로 확인해야 한다는 안내
+    """
+    digits = "".join(ch for ch in str(business_number) if ch.isdigit())
+    if len(digits) != 10:
+        return {
+            "valid": False,
+            "normalized": None,
+            "checksum_ok": False,
+            "reason": f"사업자등록번호는 숫자 10자리여야 합니다(입력 {len(digits)}자리)",
+        }
+    w = [1, 3, 7, 1, 3, 7, 1, 3, 7]
+    s = sum(int(digits[i]) * w[i] for i in range(9))
+    s += (int(digits[8]) * 5) // 10
+    check = (10 - s % 10) % 10
+    ok = check == int(digits[9])
+    out: dict[str, Any] = {
+        "valid": ok,
+        "normalized": f"{digits[:3]}-{digits[3:5]}-{digits[5:]}",
+        "checksum_ok": ok,
+        "note": "형식·체크섬만 확인합니다. 실제 등록·휴폐업 여부는 국세청 사업자등록정보 API로 확인하세요.",
+    }
+    if not ok:
+        out["reason"] = f"체크섬 불일치(기대 숫자 {check}, 입력 숫자 {digits[9]})"
+    return out
+
+
+def _normalize_phone(phone: str) -> str:
+    digits = "".join(ch for ch in str(phone) if ch.isdigit())
+    if digits.startswith("82"):
+        digits = "0" + digits[2:]
+    return digits
+
+
+@server.tool()
+def format_phone_number(phone: str) -> dict[str, Any]:
+    """한국 전화번호를 하이픈 형식으로 정리하고 종류·유효성을 알려 준다.
+
+    Args:
+        phone: "01012345678", "010-1234-5678", "+82 10-1234-5678", "02-123-4567" 등
+
+    Returns:
+        valid, type(휴대폰/서울/지역/대표번호), formatted, normalized
+    """
+    d = _normalize_phone(phone)
+    # 휴대폰: 010은 11자리(010 + 4 + 4), 옛 번호(011·016·017·018·019)는 10자리
+    if d.startswith(("010",)):
+        if len(d) == 11:
+            return {"valid": True, "type": "휴대폰", "formatted": f"{d[:3]}-{d[3:7]}-{d[7:]}", "normalized": d}
+    elif d.startswith(("011", "016", "017", "018", "019")):
+        if len(d) == 10:
+            return {"valid": True, "type": "휴대폰", "formatted": f"{d[:3]}-{d[3:6]}-{d[6:]}", "normalized": d}
+        if len(d) == 11:
+            return {"valid": True, "type": "휴대폰", "formatted": f"{d[:3]}-{d[3:7]}-{d[7:]}", "normalized": d}
+    elif d.startswith("02"):
+        rest = d[2:]
+        if len(rest) == 8:  # 02-1234-5678
+            return {"valid": True, "type": "서울", "formatted": f"02-{rest[:4]}-{rest[4:]}", "normalized": d}
+        if len(rest) == 7:  # 02-123-4567
+            return {"valid": True, "type": "서울", "formatted": f"02-{rest[:3]}-{rest[3:]}", "normalized": d}
+    if d.startswith("0") and len(d) == 11:
+        # 지역번호(3자리) + 4 + 4
+        return {"valid": True, "type": "지역", "formatted": f"{d[:3]}-{d[3:7]}-{d[7:]}", "normalized": d}
+    if d.startswith("0") and len(d) == 10:
+        # 지역번호(3자리) + 3 + 4
+        return {"valid": True, "type": "지역", "formatted": f"{d[:3]}-{d[3:6]}-{d[6:]}", "normalized": d}
+    if d.startswith("15") or d.startswith("16") or d.startswith("18"):
+        if len(d) == 8:  # 1588-1234 등
+            return {"valid": True, "type": "대표번호", "formatted": f"{d[:4]}-{d[4:]}", "normalized": d}
+    return {"valid": False, "type": None, "formatted": None, "normalized": d, "reason": "한국 전화번호 형식이 아닙니다"}
 
 
 if __name__ == "__main__":
