@@ -46,6 +46,16 @@ Not tied to Korean paperwork — useful to any agent. Each is $0.01 per call via
 | `validate_email` | Syntax check + MX lookup by domain → `accepts_mail` guess. Does not prove the mailbox exists. |
 | `convert_timezone` | Convert an ISO datetime or Unix timestamp between IANA time zones (e.g. `2026-12-20T09:00` Asia/Seoul → America/New_York). Empty input = now. |
 | `cron_next` | Next N runs of a 5-field cron expression in a time zone (croniter). |
+
+## Korean finance & hash tools (v1.6.0)
+
+Each is $0.01 per call via x402.
+
+| Tool | What it does |
+| --- | --- |
+| `korean_vat` | Korean VAT (10%): `mode="supply"` adds VAT to a supply amount, `mode="total"` splits a VAT-inclusive total into supply amount and VAT (VAT floors to the won). |
+| `korean_withholding_tax` | Korean withholding tax: `business` 3.3% (freelancer income, 3% + 0.3% local), `other` 8.8%, `interest` 15.4%; 10-won floor. Returns income tax, local tax, net amount. |
+| `hash_text` | SHA-256/SHA-1/MD5 (or any hashlib algorithm, e.g. sha512) hex and base64 digests of UTF-8 text. |
  Holiday dates come from the `holidays` package; temporary holidays declared ad hoc by the government may not be included.
 
 ## Hosted usage
@@ -54,7 +64,7 @@ Add the gateway as a remote MCP server (an API key from MCPize is required once 
 
 - **Free tier**: 300 calls/month
 - **Pro**: $9/month, 5,000 calls
-- **Pay per call (x402, USDC on Base)**: $0.01 `analyze_form_packed` / `read_text` / `analyze_form` / `amount_to_korean` / `check_business_number` / `format_phone_number` / `korean_text_stats` / `extract_choseong` / `split_jamo` / `join_jamo` / `korean_holidays` / `korean_business_day` / `korean_age` / `romanize_korean` / `fetch_url` / `pdf_to_text` / `check_domain` / `validate_email` / `convert_timezone` / `cron_next`, $0.02 `fill_form_packed` / `fill_fields` / `fill_cells`
+- **Pay per call (x402, USDC on Base)**: $0.01 `analyze_form_packed` / `read_text` / `analyze_form` / `amount_to_korean` / `check_business_number` / `format_phone_number` / `korean_text_stats` / `extract_choseong` / `split_jamo` / `join_jamo` / `korean_holidays` / `korean_business_day` / `korean_age` / `romanize_korean` / `fetch_url` / `pdf_to_text` / `check_domain` / `validate_email` / `convert_timezone` / `cron_next` / `korean_vat` / `korean_withholding_tax` / `hash_text`, $0.02 `fill_form_packed` / `fill_fields` / `fill_cells`
 
 Typical flow: send the form to `analyze_form_packed` → fill fields and/or cells with `fill_form_packed` →
 the response contains `hwpx_base64` (the filled document) and a `report` with `verified` per field and per cell.
