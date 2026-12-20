@@ -5,7 +5,7 @@ description: |-
   한글(HWPX) 양식 자동 채우기 MCP 서버. 양식을 받아 누름틀(필드)과 표의 빈 칸에 값을 채워
   제출용 HWPX로 돌려주고, 금액 한글 표기·사업자등록번호 검증·전화번호 정리·한국 공휴일·영업일·만 나이·로마자 표기 도구를 제공한다.
   범용 도구도 함께 있다: 웹 페이지·PDF 읽기(fetch_url), PDF 텍스트 추출, 도메인 DNS·SPF·DMARC 확인,
-  이메일 MX 점검, 시간대 변환, 크론 식 다음 실행 시각.
+  이메일 MX 점검, 시간대 변환, 크론 식 다음 실행 시각, 텍스트 해시. 한국 금융 계산(부가세 분리·원천세 3.3%).
 runtime: python
 entry: server.py
 build:
@@ -89,3 +89,12 @@ pricing:
     - name: "cron_next"
       price: "0.01"
       description: "크론 식(분 시 일 월 요일)의 다음 실행 시각을 시간대 기준으로 계산"
+    - name: "korean_vat"
+      price: "0.01"
+      description: "한국 부가세 10% 계산 — 공급가액에 세액 더하기, 합계에서 세액 분리"
+    - name: "korean_withholding_tax"
+      price: "0.01"
+      description: "원천세 계산 — 사업소득 3.3%, 기타소득 8.8%, 이자·배당 15.4% (지방세 포함)"
+    - name: "hash_text"
+      price: "0.01"
+      description: "텍스트의 SHA-256·SHA-1·MD5 해시와 base64 지문 계산"
