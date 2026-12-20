@@ -15,11 +15,11 @@ re-reads the document to verify each value landed, and returns the filled `.hwpx
 | Tool | What it does |
 | --- | --- |
 | `analyze_form` | Read named fields (name, guide text, current value), table structure, and blank cells with nearby labels |
-| `fill_fields` | Fill named fields from a `{"field": "value"}` map, then re-read to verify |
-| `fill_cells` | Fill table cells by `{"table": 0, "row": 1, "col": 1, "value": "..."}`, then re-read to verify each cell |
+| `fill_fields` | Fill named fields from a `{"field": "value"}` map, then re-read to verify; optional `state_line` |
+| `fill_cells` | Fill table cells by `{"table": 0, "row": 1, "col": 1, "value": "..."}`, then re-read to verify each cell; optional `state_line` |
 | `read_text` | Return the document's plain text |
 | `analyze_form_packed` | Same as `analyze_form`, but takes the `.hwpx` as base64 — for remote clients |
-| `fill_form_packed` | Same as `fill_fields` + `fill_cells`, taking and returning `.hwpx` as base64 |
+| `fill_form_packed` | Same as `fill_fields` + `fill_cells`, taking and returning `.hwpx` as base64; optional `state_line` |
 | `amount_to_korean` | Convert a KRW integer to Korean words: `12345678` → `일금 일천이백삼십사만오천육백칠십팔원정` (with comma-formatted number) |
 | `check_business_number` | Validate a Korean business registration number (10 digits, checksum) and normalize to `120-86-00746` |
 | `format_phone_number` | Normalize a Korean phone number to hyphen form and tell mobile / Seoul / regional / representative number |
@@ -97,7 +97,8 @@ What happens when something does not match:
 - A value that does not read back as sent is listed in `failed`, `ok` becomes `false`, and `message` names the fields.
 - There is no silent retry or auto-repair: what the server could not confirm is reported, not rewritten.
 - If two fields share the same name, `analyze_form*` lists them in `duplicate_fields` with a note, `fill_fields` fills every occurrence with the same value, and `verified` passes only when all of them read back that value (the report and `message` say so).
-- `fill_cells` (table cells) writes by `(table, row, col)`, re-opens the saved file and checks each cell's text against the sent value (`verified` per cell, `ok`, `failed`, `message`). It reads cell text only — merged-cell geometry or formatting is not checked. The document itself carries no mark on a failed field/cell; failures live in the report beside the file.
+- `fill_cells` (table cells) writes by `(table, row, col)`, re-opens the saved file and checks each cell's text against the sent value (`verified` per cell, `ok`, `failed`, `message`). It reads cell text only — merged-cell geometry or formatting is not checked.
+- By default the document itself carries no mark on a failed field/cell; failures live in the report beside the file. With `state_line="mark"` (available on `fill_fields`, `fill_cells` and `fill_form_packed`) the server appends a dated verification line at the end of the document body — e.g. `hwpx-form-filler 검증 기록: 2026-12-20 12:52 1차: 확인 필요 — 성명(필드 없음)`. A later pass replaces that line with the same history plus the new pass (`… · 2026-12-21 09:10 2차: 모든 값 확인`), and `state_line="clear"` removes it. `analyze_form*` returns the existing line as `state_line`. The line is a normal trailing paragraph (not a page footer) and any editor can change or delete it.
 
 ## Local usage (stdio)
 
@@ -123,6 +124,7 @@ Set `HWPX_MCP_TRANSPORT=streamable-http` (or `PORT`) to serve the hosted mode lo
 - The server checks that values were written; it does not validate whether the content is legally or factually correct.
 - Documents are processed in memory for each call and are not stored by the server.
 - `fetch_url` reads up to 5 MB with a 15 s timeout and refuses private, loopback, link-local and reserved IPs (also on redirects). `check_domain`/`validate_email` answer from public DoH resolvers only.
+- The `state_line` verification line is a plain trailing paragraph appended to the document body; it is not a page footer and is not protected from editing. Without `state_line="mark"` nothing is added to the document.
 
 ## Files
 
