@@ -16,7 +16,7 @@ re-reads the document to verify each value landed, and returns the filled `.hwpx
 | --- | --- |
 | `analyze_form` | Read named fields (name, guide text, current value), table structure, and blank cells with nearby labels |
 | `fill_fields` | Fill named fields from a `{"field": "value"}` map, then re-read to verify |
-| `fill_cells` | Fill table cells by `{"table": 0, "row": 1, "col": 1, "value": "..."}` |
+| `fill_cells` | Fill table cells by `{"table": 0, "row": 1, "col": 1, "value": "..."}`, then re-read to verify each cell |
 | `read_text` | Return the document's plain text |
 | `analyze_form_packed` | Same as `analyze_form`, but takes the `.hwpx` as base64 — for remote clients |
 | `fill_form_packed` | Same as `fill_fields` + `fill_cells`, taking and returning `.hwpx` as base64 |
@@ -57,7 +57,7 @@ Add the gateway as a remote MCP server (an API key from MCPize is required once 
 - **Pay per call (x402, USDC on Base)**: $0.01 `analyze_form_packed` / `read_text` / `analyze_form` / `amount_to_korean` / `check_business_number` / `format_phone_number` / `korean_text_stats` / `extract_choseong` / `split_jamo` / `join_jamo` / `korean_holidays` / `korean_business_day` / `korean_age` / `romanize_korean` / `fetch_url` / `pdf_to_text` / `check_domain` / `validate_email` / `convert_timezone` / `cron_next`, $0.02 `fill_form_packed` / `fill_fields` / `fill_cells`
 
 Typical flow: send the form to `analyze_form_packed` → fill fields and/or cells with `fill_form_packed` →
-the response contains `hwpx_base64` (the filled document) and a `report` with `verified` per field.
+the response contains `hwpx_base64` (the filled document) and a `report` with `verified` per field and per cell.
 
 ## Worked example (no sign-up needed)
 
@@ -87,7 +87,7 @@ What happens when something does not match:
 - A value that does not read back as sent is listed in `failed`, `ok` becomes `false`, and `message` names the fields.
 - There is no silent retry or auto-repair: what the server could not confirm is reported, not rewritten.
 - If two fields share the same name, `analyze_form*` lists them in `duplicate_fields` with a note, `fill_fields` fills every occurrence with the same value, and `verified` passes only when all of them read back that value (the report and `message` say so).
-- Honest limit: `fill_cells` (table cells) writes by `(table, row, col)` and does not re-read after writing; only `fill_fields` / `fill_form_packed` report `verified` / `failed`.
+- `fill_cells` (table cells) writes by `(table, row, col)`, re-opens the saved file and checks each cell's text against the sent value (`verified` per cell, `ok`, `failed`, `message`). It reads cell text only — merged-cell geometry or formatting is not checked. The document itself carries no mark on a failed field/cell; failures live in the report beside the file.
 
 ## Local usage (stdio)
 
