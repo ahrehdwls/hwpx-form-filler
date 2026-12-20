@@ -1,3 +1,6 @@
 mcp==2.4.0
 python-hwpx==7.3.2
 holidays==0.111
+pypdf==7.4.2
+croniter==8.0.0
+tzdata==2026.6
