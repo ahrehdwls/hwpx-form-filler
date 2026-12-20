@@ -168,7 +168,27 @@ def _fill_cells(src: Path, edits: list[dict[str, Any]], final: Path) -> dict[str
                 raise ValueError(f"표 {ti}가 없습니다 (표 {len(tables)}개)")
             tables[ti].set_cell_text(rr, cc, str(e["value"]))
         doc.save(str(final))
-    return {"output": str(final), "edits": edits}
+    # 다시 읽어 확인 — 저장한 파일을 새로 열어 각 칸의 글자를 보낸 값과 비교
+    verified: list[dict[str, Any]] = []
+    failed: list[dict[str, Any]] = []
+    with HwpxDocument.open(str(final)) as d2:
+        t2 = d2.tables.all
+        for e in edits:
+            ti, rr, cc = int(e["table"]), int(e["row"]), int(e["col"])
+            try:
+                got = (t2[ti].cell(rr, cc).text or "").strip()
+            except Exception as ex:
+                got = f"<읽기 실패: {type(ex).__name__}>"
+            want = str(e["value"]).strip()
+            ok = got == want
+            verified.append({"table": ti, "row": rr, "col": cc, "ok": ok})
+            if not ok:
+                failed.append({"table": ti, "row": rr, "col": cc, "expected": want, "read": got})
+    msg = ("모든 표 칸의 값이 문서에 들어간 것을 다시 읽어 확인했습니다." if not failed else
+           "다시 읽어 보니 다음 표 칸의 값이 들어가지 않았습니다: " + ", ".join(
+               f"표 {f['table']} ({f['row']},{f['col']})" for f in failed))
+    return {"output": str(final), "ok": not failed, "edits": edits,
+            "verified": verified, "failed": failed, "message": msg}
 
 
 def _read_text(src: Path) -> dict[str, Any]:
@@ -207,12 +227,14 @@ def fill_fields(file_path: str, values: dict[str, str], output_path: str | None 
 
 @server.tool()
 def fill_cells(file_path: str, edits: list[dict[str, Any]], output_path: str | None = None) -> dict[str, Any]:
-    """표의 칸에 값을 쓴다. 좌표는 analyze_form 기준(0부터).
+    """표의 칸에 값을 쓰고, 저장한 파일을 다시 읽어 각 칸에 값이 들어갔는지 확인한다. 좌표는 analyze_form 기준(0부터).
 
     Args:
         file_path: 양식 파일
         edits: [{"table": 0, "row": 1, "col": 1, "value": "값"}, ...]
         output_path: 저장 경로(생략 시 '<이름>_filled.hwpx')
+    Returns:
+        output, ok, edits, verified: [{table, row, col, ok}], failed: [{table, row, col, expected, read}], message
     """
     src = _require_file(file_path)
     final = Path(output_path).expanduser() if output_path else _default_output(src, "_filled")
@@ -260,6 +282,9 @@ def fill_form_packed(
         fields: {"필드이름": "값"} — 누름틀에 넣을 값
         cells: [{"table":0,"row":1,"col":1,"value":"값"}] — 표 칸에 넣을 값
         include_text: true면 채운 문서의 본문 텍스트도 같이 돌려줌
+    Returns:
+        hwpx_base64, report: {fields: {ok, verified, failed, message}, cells: {ok, verified, failed, message}},
+        ok(모든 필드·칸이 재읽기 통과), message(실패 시)
     """
     if not fields and not cells:
         return {"error": "fields 또는 cells 중 하나는 있어야 합니다"}
@@ -279,11 +304,15 @@ def fill_form_packed(
                 cur = step2
             out = base64.b64encode(cur.read_bytes()).decode("ascii")
             ok_all = True
-            if "fields" in report:
-                ok_all = ok_all and bool(report["fields"].get("ok", True))
+            msgs: list[str] = []
+            for part in ("fields", "cells"):
+                if part in report and not report[part].get("ok", True):
+                    ok_all = False
+                    if report[part].get("message"):
+                        msgs.append(report[part]["message"])
             result: dict[str, Any] = {"hwpx_base64": out, "report": report, "ok": ok_all}
-            if "fields" in report and not report["fields"].get("ok", True):
-                result["message"] = report["fields"].get("message", "")
+            if msgs:
+                result["message"] = " ".join(msgs)
             if include_text:
                 result["text"] = _read_text(cur)["text"]
             return result
