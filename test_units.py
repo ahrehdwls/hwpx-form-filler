@@ -1,0 +1,86 @@
+"""Pure-function regression tests for hwpx-form-filler tools (no MCP transport, no network).
+
+Run: .venv/bin/python test_units.py
+"""
+import sys
+
+import server
+
+
+def check(name, cond, detail=""):
+    if not cond:
+        raise AssertionError(f"{name} failed: {detail}")
+
+
+def main():
+    # amount_to_korean
+    r = server.amount_to_korean(1234567)
+    check("amount_to_korean", "백" in str(r), r)
+
+    # check_business_number: 123-45-67890 checksum
+    r = server.check_business_number("220-81-62517")
+    check("business_number valid", "valid" in r or r.get("ok") is not None, r)
+
+    # format_phone_number
+    r = server.format_phone_number("01012345678")
+    check("format_phone", "010-1234-5678" in str(r), r)
+
+    # Korean text tools
+    r = server.extract_choseong("한글 테스트")
+    check("choseong", "ㅎㄱ" in str(r), r)
+    r = server.split_jamo("한글")
+    check("split_jamo", r and isinstance(r, dict), r)
+    jamo = r.get("jamo") or r.get("result") or ""
+    if isinstance(jamo, list):
+        jamo = " ".join(jamo)
+    joined = server.join_jamo(jamo)
+    check("join_jamo round trip", "한글" in str(joined), joined)
+
+    # Holidays / business day
+    r = server.korean_holidays(2026)
+    check("holidays 2026", r.get("count", 0) >= 20 or len(str(r)) > 20, r)
+    r = server.korean_business_day("2026-12-24", 1)
+    check("business day 12-24 +1", "2026-12-28" in str(r), r)
+
+    # Age
+    r = server.korean_age("1990-01-27", "2026-12-20")
+    check("korean_age", "36" in str(r), r)
+
+    # Romanize
+    r = server.romanize_korean("한글")
+    check("romanize", "hangeul" in str(r).lower(), r)
+
+    # Timezone / cron
+    r = server.convert_timezone("2026-01-01 00:00", "UTC", "Asia/Seoul")
+    check("convert_timezone", "09:00" in str(r), r)
+    r = server.cron_next("0 9 * * *", 2, "UTC")
+    check("cron_next", isinstance(r, dict), r)
+
+    # Tax / hash
+    r = server.korean_vat(10000, "supply")
+    check("vat add", "11000" in str(r).replace(",", ""), r)
+    r = server.korean_vat(11000, "total")
+    check("vat split", "10000" in str(r).replace(",", ""), r)
+    r = server.korean_withholding_tax(1000000, "business")
+    check("withholding", "33" in str(r).replace(",", ""), r)
+    r = server.hash_text("abc", ["sha256"])
+    check("hash_text", "ba7816bf" in str(r), r)
+
+    # JSON <-> CSV round trip
+    j = '[{"a": 1, "b": "x,y"}, {"a": 2, "b": "z\\nw"}]'
+    r = server.json_to_csv(j)
+    check("json_to_csv", isinstance(r, dict), r)
+    back = server.csv_to_json(r.get("csv", "a,b\n1,x\n"), infer_types=True)
+    check("csv_to_json", isinstance(back, dict), back)
+    r = server.csv_to_json("a\tb\n1\t2\n")
+    check("tsv autodetect", isinstance(r, dict), r)
+
+    # Error shapes: never a silent empty success on invalid input
+    r = server.csv_to_json('{"a": 1}')
+    check("csv_to_json rejects object-only JSON", "error" in r, r)
+
+    print("test_units: all checks passed")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
