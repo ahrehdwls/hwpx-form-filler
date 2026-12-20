@@ -130,7 +130,10 @@ Set `HWPX_MCP_TRANSPORT=streamable-http` (or `PORT`) to serve the hosted mode lo
 ## Limits and notes
 
 - Works on `.hwpx` (OOXML) only — not the old binary `.hwp` format.
-- Table cell edits address cells by `(row, col)` from `analyze_form`'s output (0-based).
+- Table cell edits address cells by `(row, col)` from `analyze_form`'s output (0-based), on top-level tables only.
+- Nested tables (a table inside a table cell) are not listed or editable: the library's `tables.all` returns top-level tables only (checked 2026-12-20). A nested table inside a cell does not shift the indices of top-level tables.
+- Merged cells: a spanned `(row, col)` resolves to the same merged cell as its anchor, so writing either coordinate fills the merged cell; read-back then sees the value at every spanned coordinate and marks it verified. Merged-cell geometry itself is not checked, and writing two different values into the two coordinates of one merged cell overwrites the same cell (the later value wins).
+- `analyze_form_packed` / `fill_form_packed` take `.hwpx` as base64, which is about 4/3 of the file size. The server code sets no byte cap; the practical ceiling is the MCP client / gateway request body limit (not measured here). Premium-sized forms with images are the ones to watch.
 - The server checks that values were written; it does not validate whether the content is legally or factually correct.
 - Documents are processed in memory for each call and are not stored by the server.
 - `fetch_url` reads up to 5 MB with a 15 s timeout and refuses private, loopback, link-local and reserved IPs (also on redirects). `check_domain`/`validate_email` answer from public DoH resolvers only.
