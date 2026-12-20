@@ -47,7 +47,9 @@ server = MCPServer(
         "validate_email(이메일 형식·MX 점검), convert_timezone(시간대 변환), "
         "cron_next(크론 식 다음 실행 시각), hash_text(텍스트 해시·base64 지문). "
         "한국 금융 계산 도구도 있습니다: korean_vat(부가세 포함·별도 계산), "
-        "korean_withholding_tax(원천세 3.3%·8.8%·15.4% 계산)."
+        "korean_withholding_tax(원천세 3.3%·8.8%·15.4% 계산). "
+        "fill_fields·fill_cells·fill_form_packed에 state_line='mark'를 주면 문서 끝에 날짜·회차가 있는 검증 기록 줄을 남기고, "
+        "다음 회차에는 이력에 이어 갱신하며, 'clear'로 지울 수 있습니다."
     ),
 )
 
@@ -67,8 +69,59 @@ def _default_output(src: Path, suffix: str) -> Path:
 
 # ---------- 핵심 동작 ----------
 
+_STATE_PREFIX = "hwpx-form-filler 검증 기록: "
+_KST = ZoneInfo("Asia/Seoul")
+
+
+def _state_line_text(doc) -> str:
+    """문서에 남아 있는 hwpx-form-filler 상태 줄의 내용(접두어 제외). 없으면 ''."""
+    for sec in doc.sections:
+        for p in sec.paragraphs:
+            t = p.text or ""
+            if t.startswith(_STATE_PREFIX):
+                return t[len(_STATE_PREFIX):].strip()
+    return ""
+
+
+def _apply_state_line(path: Path, mode: str, issues: list[str]) -> str:
+    """문서 끝에 검증 기록 줄을 남기거나(mark) 갱신하고, 지우거나(clear) 한다.
+
+    기존 기록 줄이 있으면 지우고 이력에 이번 회차를 이어 붙인 새 줄로 바꾼다.
+    mode가 'none'이면 파일을 건드리지 않고 ''를 돌려준다.
+    """
+    if mode not in ("none", "mark", "clear"):
+        raise ValueError("state_line은 'none', 'mark', 'clear' 중 하나여야 합니다")
+    if mode == "none":
+        return ""
+    with HwpxDocument.open(str(path)) as doc:
+        old = _state_line_text(doc)
+        removed = False
+        for sec in doc.sections:
+            for p in list(sec.paragraphs):
+                if (p.text or "").startswith(_STATE_PREFIX):
+                    sec.remove_paragraph(p)
+                    removed = True
+        if mode == "clear":
+            if removed:
+                doc.save(str(path))
+            return ""
+        segments = [s for s in old.split(" · ") if s.strip()]
+        n = len(segments) + 1
+        stamp = _dt.datetime.now(_KST).strftime("%Y-%m-%d %H:%M")
+        if issues:
+            shown = ", ".join(issues[:12]) + (f" 외 {len(issues) - 12}건" if len(issues) > 12 else "")
+            status = f"확인 필요 — {shown}"
+        else:
+            status = "모든 값 확인"
+        line = _STATE_PREFIX + (old + " · " if old else "") + f"{stamp} {n}차: {status}"
+        doc.add_paragraph(line)
+        doc.save(str(path))
+        return line[len(_STATE_PREFIX):]
+
+
 def _analyze(src: Path) -> dict[str, Any]:
     with HwpxDocument.open(str(src)) as doc:
+        state_line = _state_line_text(doc)
         fields = [
             {
                 "name": f.name,
@@ -116,11 +169,12 @@ def _analyze(src: Path) -> dict[str, Any]:
     duplicates = [{"name": n, "count": c} for n, c in counts.items() if c > 1]
     return {"fields": fields, "tables": out_tables, "blank_cells": blank_cells,
             "duplicate_fields": duplicates,
+            "state_line": state_line,
             "note": ("같은 이름의 누름틀이 여러 개 있습니다: " + ", ".join(f"{d['name']}×{d['count']}" for d in duplicates)
                      + ". fill_fields는 그 이름의 누름틀을 모두 같은 값으로 채웁니다.") if duplicates else ""}
 
 
-def _fill_fields(src: Path, values: dict[str, str], out: Path) -> dict[str, Any]:
+def _fill_fields(src: Path, values: dict[str, str], out: Path, state_line: str = "none") -> dict[str, Any]:
     with HwpxDocument.open(str(src)) as doc:
         slots = [(i, f.name) for i, f in enumerate(doc.fields.all)]
         counts: dict[str, int] = {}
@@ -151,7 +205,9 @@ def _fill_fields(src: Path, values: dict[str, str], out: Path) -> dict[str, Any]
         msg += " 같은 이름의 누름틀이 여러 개여서 모두 같은 값으로 채웠습니다: " + ", ".join(
             f"{d['name']}×{d['count']}" for d in duplicates
         )
-    return {
+    issues = [f"{k}(값 불일치)" for k in failed] + [f"{k}(필드 없음)" for k in not_found]
+    line = _apply_state_line(out, state_line, issues)
+    result = {
         "output": str(out),
         "ok": not failed,
         "filled": [{"name": k, "value": v} for k, v in present.items()],
@@ -161,9 +217,12 @@ def _fill_fields(src: Path, values: dict[str, str], out: Path) -> dict[str, Any]
         "duplicateFields": duplicates,
         "message": msg,
     }
+    if state_line != "none":
+        result["state_line"] = line
+    return result
 
 
-def _fill_cells(src: Path, edits: list[dict[str, Any]], final: Path) -> dict[str, Any]:
+def _fill_cells(src: Path, edits: list[dict[str, Any]], final: Path, state_line: str = "none") -> dict[str, Any]:
     with HwpxDocument.open(str(src)) as doc:
         tables = doc.tables.all
         for e in edits:
@@ -191,8 +250,13 @@ def _fill_cells(src: Path, edits: list[dict[str, Any]], final: Path) -> dict[str
     msg = ("모든 표 칸의 값이 문서에 들어간 것을 다시 읽어 확인했습니다." if not failed else
            "다시 읽어 보니 다음 표 칸의 값이 들어가지 않았습니다: " + ", ".join(
                f"표 {f['table']} ({f['row']},{f['col']})" for f in failed))
-    return {"output": str(final), "ok": not failed, "edits": edits,
-            "verified": verified, "failed": failed, "message": msg}
+    issues = [f"표 {f['table']} ({f['row']},{f['col']})(값 불일치)" for f in failed]
+    line = _apply_state_line(final, state_line, issues)
+    result = {"output": str(final), "ok": not failed, "edits": edits,
+              "verified": verified, "failed": failed, "message": msg}
+    if state_line != "none":
+        result["state_line"] = line
+    return result
 
 
 def _read_text(src: Path) -> dict[str, Any]:
@@ -211,38 +275,45 @@ def analyze_form(file_path: str) -> dict[str, Any]:
         fields: [{name, guide, value}] — 누름틀 이름·안내문·현재 값
         tables: [{index, rows, cols, cells:[{row, col, text}]}] — 표 텍스트
         blank_cells: [{table, row, col, label_left | label_above}] — 채울 만한 빈 칸과 옆 라벨
+        state_line: 문서 끝에 남아 있는 hwpx-form-filler 검증 기록 줄(없으면 "")
     """
     return _analyze(_require_file(file_path))
 
 
 @server.tool()
-def fill_fields(file_path: str, values: dict[str, str], output_path: str | None = None) -> dict[str, Any]:
+def fill_fields(file_path: str, values: dict[str, str], output_path: str | None = None,
+                state_line: str = "none") -> dict[str, Any]:
     """누름틀(필드)에 이름→값으로 채운다. 원본은 그대로 두고 새 파일을 만든다.
 
     Args:
         file_path: 빈 양식 파일(.hwpx)
         values: {"필드이름": "값"} — analyze_form의 fields[].name을 키로
         output_path: 저장 경로(생략 시 '<이름>_filled.hwpx')
+        state_line: "none"(기본, 그대로 둠) | "mark"(문서 끝에 날짜·회차가 있는 검증 기록 줄을 남기거나 이력에 이어 갱신) | "clear"(남아 있는 기록 줄을 지움)
+    Returns:
+        output, ok, filled, notFound, verified, failed, duplicateFields, message, (state_line을 쓰면 state_line)
     """
     src = _require_file(file_path)
     out = Path(output_path).expanduser() if output_path else _default_output(src, "_filled")
-    return _fill_fields(src, values, out)
+    return _fill_fields(src, values, out, state_line)
 
 
 @server.tool()
-def fill_cells(file_path: str, edits: list[dict[str, Any]], output_path: str | None = None) -> dict[str, Any]:
+def fill_cells(file_path: str, edits: list[dict[str, Any]], output_path: str | None = None,
+               state_line: str = "none") -> dict[str, Any]:
     """표의 칸에 값을 쓰고, 저장한 파일을 다시 읽어 각 칸에 값이 들어갔는지 확인한다. 좌표는 analyze_form 기준(0부터).
 
     Args:
         file_path: 양식 파일
         edits: [{"table": 0, "row": 1, "col": 1, "value": "값"}, ...]
         output_path: 저장 경로(생략 시 '<이름>_filled.hwpx')
+        state_line: "none"(기본) | "mark"(문서 끝 검증 기록 줄 남기기·갱신) | "clear"(기록 줄 지우기)
     Returns:
-        output, ok, edits, verified: [{table, row, col, ok}], failed: [{table, row, col, expected, read}], message
+        output, ok, edits, verified: [{table, row, col, ok}], failed: [{table, row, col, expected, read}], message, (state_line을 쓰면 state_line)
     """
     src = _require_file(file_path)
     final = Path(output_path).expanduser() if output_path else _default_output(src, "_filled")
-    return _fill_cells(src, edits, final)
+    return _fill_cells(src, edits, final, state_line)
 
 
 @server.tool()
@@ -278,6 +349,7 @@ def fill_form_packed(
     fields: dict[str, str] | None = None,
     cells: list[dict[str, Any]] | None = None,
     include_text: bool = False,
+    state_line: str = "none",
 ) -> dict[str, Any]:
     """hwpx(base64)를 받아 누름틀과 표 칸을 채워 hwpx(base64)로 돌려준다. (호스팅용)
 
@@ -286,9 +358,10 @@ def fill_form_packed(
         fields: {"필드이름": "값"} — 누름틀에 넣을 값
         cells: [{"table":0,"row":1,"col":1,"value":"값"}] — 표 칸에 넣을 값
         include_text: true면 채운 문서의 본문 텍스트도 같이 돌려줌
+        state_line: "none"(기본) | "mark"(문서 끝에 날짜·회차가 있는 검증 기록 줄을 남기거나 앞 회차 이력에 이어 갱신) | "clear"(기록 줄을 지움)
     Returns:
         hwpx_base64, report: {fields: {ok, verified, failed, message}, cells: {ok, verified, failed, message}},
-        ok(모든 필드·칸이 재읽기 통과), message(실패 시)
+        ok(모든 필드·칸이 재읽기 통과), message(실패 시), (state_line을 쓰면 state_line)
     """
     if not fields and not cells:
         return {"error": "fields 또는 cells 중 하나는 있어야 합니다"}
@@ -306,17 +379,26 @@ def fill_form_packed(
                 step2 = tmp / "s2.hwpx"
                 report["cells"] = _fill_cells(cur, cells, step2)
                 cur = step2
-            out = base64.b64encode(cur.read_bytes()).decode("ascii")
             ok_all = True
             msgs: list[str] = []
+            issues: list[str] = []
             for part in ("fields", "cells"):
                 if part in report and not report[part].get("ok", True):
                     ok_all = False
                     if report[part].get("message"):
                         msgs.append(report[part]["message"])
+            if "fields" in report:
+                issues += [f"{k}(값 불일치)" for k in report["fields"].get("failed", [])]
+                issues += [f"{k}(필드 없음)" for k in report["fields"].get("notFound", [])]
+            if "cells" in report:
+                issues += [f"표 {f['table']} ({f['row']},{f['col']})(값 불일치)" for f in report["cells"].get("failed", [])]
+            line = _apply_state_line(cur, state_line, issues)
+            out = base64.b64encode(cur.read_bytes()).decode("ascii")
             result: dict[str, Any] = {"hwpx_base64": out, "report": report, "ok": ok_all}
             if msgs:
                 result["message"] = " ".join(msgs)
+            if state_line != "none":
+                result["state_line"] = line
             if include_text:
                 result["text"] = _read_text(cur)["text"]
             return result
