@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import base64
+import csv as _csv
 import datetime as _dt
 import hashlib
 import io
@@ -47,7 +48,8 @@ server = MCPServer(
         "validate_email(이메일 형식·MX 점검), convert_timezone(시간대 변환), "
         "cron_next(크론 식 다음 실행 시각), hash_text(텍스트 해시·base64 지문). "
         "한국 금융 계산 도구도 있습니다: korean_vat(부가세 포함·별도 계산), "
-        "korean_withholding_tax(원천세 3.3%·8.8%·15.4% 계산). "
+        "korean_withholding_tax(원천세 3.3%·8.8%·15.4% 계산), url_metadata(페이지 메타·OG), "
+        "json_to_csv(JSON 배열 → CSV), csv_to_json(CSV → JSON 목록). "
         "fill_fields·fill_cells·fill_form_packed에 state_line='mark'를 주면 문서 끝에 날짜·회차가 있는 검증 기록 줄을 남기고, "
         "다음 회차에는 이력에 이어 갱신하며, 'clear'로 지울 수 있습니다."
     ),
@@ -1307,6 +1309,238 @@ def hash_text(text: str, algorithms: list[str] | None = None) -> dict[str, Any]:
         d = hashlib.new(name, raw).digest()
         out[name] = {"hex": d.hex(), "base64": base64.b64encode(d).decode("ascii")}
     return {"ok": True, "bytes": len(raw), "hashes": out}
+
+
+# ---------- 범용 데이터 도구 (2026-12-20 v1.8.0) ----------
+
+class _MetaReader(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.title = ""
+        self._in_title = False
+        self.meta: dict[str, str] = {}
+        self.canonical: str | None = None
+        self.icons: list[str] = []
+        self.lang: str | None = None
+
+    def handle_starttag(self, tag, attrs):
+        t = tag.lower()
+        a = {k.lower(): (v or "") for k, v in attrs}
+        if t == "html" and a.get("lang") and not self.lang:
+            self.lang = a["lang"]
+        elif t == "title":
+            self._in_title = True
+        elif t == "meta":
+            key = (a.get("property") or a.get("name") or a.get("itemprop") or "").strip().lower()
+            val = " ".join(a.get("content", "").split())
+            if key and val and key not in self.meta:
+                self.meta[key] = val[:1000]
+        elif t == "link":
+            rel = a.get("rel", "").lower().split()
+            href = a.get("href", "").strip()
+            if href and "canonical" in rel and not self.canonical:
+                self.canonical = href[:1000]
+            if href and any(r in ("icon", "shortcut", "apple-touch-icon") for r in rel):
+                self.icons.append(href[:1000])
+
+    def handle_endtag(self, tag):
+        if tag.lower() == "title":
+            self._in_title = False
+
+    def handle_data(self, data):
+        if self._in_title:
+            self.title += data
+
+
+@server.tool()
+def url_metadata(url: str) -> dict[str, Any]:
+    """웹 페이지의 메타 정보(제목, 설명, OG 이미지·사이트명, 파비콘, canonical, 언어)를 읽는다. 본문은 읽지 않는다.
+
+    Args:
+        url: http/https 주소
+    Returns:
+        ok, url(최종 주소), status, title, description, site_name, image, type,
+        canonical, icons, language, og (og:* 모음), note
+    """
+    try:
+        _assert_public_url(url)
+    except Exception as e:
+        return {"ok": False, "url": url, "error": f"주소를 열 수 없습니다: {e}"}
+    opener = urllib.request.build_opener(_SafeRedirect)
+    req = urllib.request.Request(url, headers={"User-Agent": _UA, "Accept": "text/html,application/xhtml+xml"})
+    try:
+        with opener.open(req, timeout=15) as r:
+            final_url = r.geturl()
+            status = r.status
+            ctype = (r.headers.get_content_type() or "").lower()
+            charset = r.headers.get_content_charset() or "utf-8"
+            raw = r.read(512 * 1024)
+    except urllib.error.HTTPError as e:
+        return {"ok": False, "url": url, "status": e.code, "error": f"HTTP {e.code}: {e.reason}"}
+    except Exception as e:
+        return {"ok": False, "url": url, "error": f"요청 실패: {e}"}
+    if ctype not in ("text/html", "application/xhtml+xml") and b"<html" not in raw[:2048].lower():
+        return {"ok": False, "url": final_url, "status": status,
+                "error": f"HTML 페이지가 아닙니다({ctype}). 본문은 fetch_url을 쓰세요."}
+    rd = _MetaReader()
+    rd.feed(raw.decode(charset, errors="replace"))
+    m = rd.meta
+    og = {k: v for k, v in m.items() if k.startswith("og:") or k.startswith("twitter:")}
+    def _abs(v: str | None) -> str | None:
+        return urllib.parse.urljoin(final_url, v) if v else None
+    title = m.get("og:title") or " ".join(rd.title.split()) or m.get("twitter:title")
+    desc = m.get("og:description") or m.get("description") or m.get("twitter:description")
+    return {
+        "ok": True, "url": final_url, "status": status,
+        "title": title, "description": desc,
+        "site_name": m.get("og:site_name") or m.get("application-name"),
+        "image": _abs(m.get("og:image") or m.get("twitter:image")),
+        "type": m.get("og:type"), "canonical": _abs(rd.canonical),
+        "icons": [_abs(i) for i in rd.icons if not i.lower().startswith("data:")][:5], "language": rd.lang,
+        "og": og,
+        "note": "HTML <head>의 meta만 읽었습니다(최대 512KB). 값은 사이트가 스스로 적은 것이라 실제 내용과 다를 수 있습니다.",
+    }
+
+
+@server.tool()
+def json_to_csv(json_text: str, delimiter: str = ",") -> dict[str, Any]:
+    """JSON 객체 목록을 CSV 표로 바꾼다. 에이전트가 만든 JSON 배열을 스프레드시트용 CSV로 옮길 때 쓴다.
+
+    Args:
+        json_text: JSON 문자열 — 객체들의 배열([{...}, ...]) 또는 객체 목록을 담은 객체({"data": [...]} 등)
+        delimiter: 필드 구분자(',' ';' '\\t' '|' 중 하나, 기본 ',')
+    Returns:
+        ok, columns, row_count, csv, truncated, note
+    """
+    if delimiter in ("\\t", "tab"):
+        delimiter = "\t"
+    if delimiter not in (",", ";", "\t", "|"):
+        return {"ok": False, "error": "delimiter는 ',' ';' '\\t' '|' 중 하나여야 합니다."}
+    try:
+        data = json.loads(json_text)
+    except Exception as e:
+        return {"ok": False, "error": f"JSON을 읽지 못했습니다: {e}"}
+    if isinstance(data, dict):
+        lists = [v for v in data.values() if isinstance(v, list)]
+        if len(lists) == 1 and all(isinstance(x, dict) for x in lists[0]):
+            data = lists[0]
+    if not isinstance(data, list) or not all(isinstance(row, dict) for row in data):
+        return {"ok": False, "error": "객체({'열': 값})들의 배열이어야 합니다. 중첩된 값은 문자열로 펴서 넣습니다."}
+    if not data:
+        return {"ok": True, "columns": [], "row_count": 0, "csv": "", "truncated": False,
+                "note": "빈 배열입니다."}
+    MAX_ROWS, MAX_COLS = 5000, 200
+    cols: list[str] = []
+    for row in data:
+        for k in row.keys():
+            if k not in cols:
+                cols.append(str(k))
+    if len(cols) > MAX_COLS:
+        return {"ok": False, "error": f"열이 {len(cols)}개로 너무 많습니다(최대 {MAX_COLS})."}
+    trunc = len(data) > MAX_ROWS
+    out = io.StringIO()
+    w = _csv.writer(out, delimiter=delimiter, lineterminator="\n")
+    w.writerow(cols)
+    for row in data[:MAX_ROWS]:
+        vals = []
+        for c in cols:
+            v = row.get(c)
+            if v is None:
+                vals.append("")
+            elif isinstance(v, (dict, list)):
+                vals.append(json.dumps(v, ensure_ascii=False))
+            elif isinstance(v, bool):
+                vals.append("true" if v else "false")
+            else:
+                vals.append(str(v))
+        w.writerow(vals)
+    return {
+        "ok": True, "columns": cols, "row_count": min(len(data), MAX_ROWS),
+        "csv": out.getvalue(), "truncated": trunc,
+        "note": "값 안의 줄바꿈·구분자는 CSV 규칙대로 따옴표로 감쌌습니다. 중첩 객체·배열은 JSON 문자열로 들어갑니다." + (f" {MAX_ROWS}행을 넘어 잘랐습니다." if trunc else ""),
+    }
+
+
+def _infer_scalar(v: str) -> Any:
+    s = v.strip()
+    if s == "":
+        return None
+    low = s.lower()
+    if low in ("true", "false"):
+        return low == "true"
+    if re.fullmatch(r"-?(0|[1-9]\d{0,14})", s):
+        return int(s)
+    if re.fullmatch(r"-?(0|[1-9]\d*)\.\d+", s):
+        return float(s)
+    return v
+
+
+@server.tool()
+def csv_to_json(csv_text: str, delimiter: str = "", infer_types: bool = False) -> dict[str, Any]:
+    """CSV/TSV 표를 JSON 객체 목록으로 바꾼다. 첫 줄을 열 이름으로 쓴다.
+
+    Args:
+        csv_text: CSV 문자열
+        delimiter: 필드 구분자(빈 값이면 자동 감지 — 쉼표·세미콜론·탭·파이프)
+        infer_types: true면 숫자·true/false·빈 값을 형 변환한다(기본 false, 모두 문자열)
+    Returns:
+        ok, delimiter, columns, row_count, rows ([{열: 값}]), truncated, note
+    """
+    text = csv_text.lstrip("\ufeff")
+    if not text.strip():
+        return {"ok": False, "error": "CSV 내용이 비어 있습니다."}
+    delim = delimiter
+    if delim in ("\\t", "tab"):
+        delim = "\t"
+    if not delim:
+        sample = "\n".join(text.splitlines()[:20])
+        try:
+            delim = _csv.Sniffer().sniff(sample, delimiters=",;\t|").delimiter
+        except Exception:
+            delim = "," if sample.count(",") >= sample.count("\t") else "\t"
+    if delim not in (",", ";", "\t", "|"):
+        return {"ok": False, "error": "delimiter는 ',' ';' '\\t' '|' 중 하나여야 합니다."}
+    rd = _csv.reader(io.StringIO(text), delimiter=delim)
+    try:
+        rows = list(rd)
+    except Exception as e:
+        return {"ok": False, "error": f"CSV를 읽지 못했습니다: {e}"}
+    rows = [r for r in rows if any(c.strip() for c in r)]
+    if len(rows) < 2:
+        return {"ok": False, "error": "머리글 줄과 데이터 줄이 적어도 하나씩 있어야 합니다."}
+    MAX_ROWS, MAX_COLS = 5000, 200
+    header = [h.strip() for h in rows[0]]
+    if len(header) > MAX_COLS:
+        return {"ok": False, "error": f"열이 {len(header)}개로 너무 많습니다(최대 {MAX_COLS})."}
+    seen: dict[str, int] = {}
+    cols: list[str] = []
+    for i, h in enumerate(header):
+        name = h or f"column_{i + 1}"
+        if name in seen:
+            seen[name] += 1
+            name = f"{name}_{seen[name]}"
+        else:
+            seen[name] = 1
+        cols.append(name)
+    data_rows = rows[1:]
+    trunc = len(data_rows) > MAX_ROWS
+    ragged = 0
+    out: list[dict[str, Any]] = []
+    for r in data_rows[:MAX_ROWS]:
+        if len(r) != len(cols):
+            ragged += 1
+        rec: dict[str, Any] = {}
+        for i, c in enumerate(cols):
+            v = r[i] if i < len(r) else ""
+            rec[c] = _infer_scalar(v) if infer_types else v
+        out.append(rec)
+    note = "첫 줄을 열 이름으로 썼습니다."
+    if ragged:
+        note += f" 길이가 머리글과 다른 줄이 {ragged}개 있어 빈 값으로 채웠습니다."
+    if trunc:
+        note += f" {MAX_ROWS}행을 넘어 잘랐습니다."
+    return {"ok": True, "delimiter": delim, "columns": cols, "row_count": len(out),
+            "rows": out, "truncated": trunc, "note": note}
 
 
 if __name__ == "__main__":
