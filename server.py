@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import datetime as _dt
+import hashlib
 import io
 import ipaddress
 import json
@@ -21,6 +22,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
+from decimal import Decimal, ROUND_HALF_UP, ROUND_FLOOR
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -43,7 +45,9 @@ server = MCPServer(
         "한글과 무관한 범용 도구도 있습니다: fetch_url(웹 페이지·PDF 본문 읽기), "
         "pdf_to_text(PDF base64 → 텍스트), check_domain(DNS·SPF·DMARC 확인), "
         "validate_email(이메일 형식·MX 점검), convert_timezone(시간대 변환), "
-        "cron_next(크론 식 다음 실행 시각)."
+        "cron_next(크론 식 다음 실행 시각), hash_text(텍스트 해시·base64 지문). "
+        "한국 금융 계산 도구도 있습니다: korean_vat(부가세 포함·별도 계산), "
+        "korean_withholding_tax(원천세 3.3%·8.8%·15.4% 계산)."
     ),
 )
 
@@ -1128,6 +1132,99 @@ def pdf_to_text(pdf_base64: str, max_pages: int = 20, max_chars: int = 20000) ->
     return {"ok": True, "pages_total": total, "pages_read": len(chunk), "text": text[:max_chars],
             "text_length": len(text), "truncated": len(text) > max_chars,
             "note": "텍스트가 든 PDF만 읽힙니다. 스캔 이미지 PDF는 비어 있을 수 있습니다."}
+
+
+# ---------- 한국 금융 계산 + 해시 (2026-12-20 v1.6.0) ----------
+
+def _floor_won(x: Decimal, unit: int = 1) -> Decimal:
+    return (x / unit).to_integral_value(rounding=ROUND_FLOOR) * unit
+
+
+@server.tool()
+def korean_vat(amount: float, mode: str = "supply") -> dict[str, Any]:
+    """한국 부가가치세(10%)를 계산한다.
+
+    Args:
+        amount: 금액(원)
+        mode: "supply" = 금액이 공급가액(세액 별도, 세액을 더함), "total" = 금액이 부가세 포함 합계(세액을 분리)
+    Returns:
+        ok, mode, supply_amount, vat, total, note
+    """
+    if amount < 0:
+        return {"ok": False, "error": "금액은 0 이상이어야 합니다."}
+    a = Decimal(str(amount))
+    m = mode.strip().lower()
+    if m == "supply":
+        supply = a.to_integral_value(rounding=ROUND_HALF_UP)
+        vat = _floor_won(supply * Decimal("0.1"))
+        total = supply + vat
+    elif m == "total":
+        total = a.to_integral_value(rounding=ROUND_HALF_UP)
+        vat = _floor_won(total * Decimal(10) / Decimal(110))
+        supply = total - vat
+    else:
+        return {"ok": False, "error": "mode는 'supply' 또는 'total'이어야 합니다."}
+    return {
+        "ok": True, "mode": m,
+        "supply_amount": int(supply), "vat": int(vat), "total": int(total),
+        "note": "부가가치세율 10% 기준, 원 단위 미만 절사(합계→공급가액 분리 시 세액은 1원 미만 절사). 면세·간이과세·영세율은 다릅니다.",
+    }
+
+
+_WHT_RATES = {"business": ("사업소득(프리랜서·인적용역)", Decimal("3.0")),
+              "other": ("기타소득(필요경비 60% 적용)", Decimal("8.0")),
+              "interest": ("이자·배당소득", Decimal("14.0"))}
+
+
+@server.tool()
+def korean_withholding_tax(amount: float, income_type: str = "business") -> dict[str, Any]:
+    """한국 원천징수세(소득세+지방소득세)를 계산한다.
+
+    Args:
+        amount: 지급액(원)
+        income_type: "business" = 사업소득 3.3%, "other" = 기타소득 8.8%, "interest" = 이자·배당 15.4%
+    Returns:
+        ok, income_type, income_tax, local_tax, total_tax, net_amount, note
+    """
+    if amount < 0:
+        return {"ok": False, "error": "금액은 0 이상이어야 합니다."}
+    t = income_type.strip().lower()
+    if t not in _WHT_RATES:
+        return {"ok": False, "error": "income_type은 business·other·interest 중 하나여야 합니다."}
+    label, rate = _WHT_RATES[t]
+    a = Decimal(str(amount))
+    income_tax = _floor_won(a * rate / Decimal(100), 10)
+    local_tax = _floor_won(income_tax * Decimal("0.1"), 10)
+    total_tax = income_tax + local_tax
+    return {
+        "ok": True, "income_type": t, "label": label,
+        "rate_percent": float(rate * Decimal("1.1")),
+        "amount": int(a), "income_tax": int(income_tax), "local_tax": int(local_tax),
+        "total_tax": int(total_tax), "net_amount": int(a - total_tax),
+        "note": "지방소득세는 소득세의 10%. 10원 미만 절사(국고금관리법 관행). 소득 종류·조세특례·사업자 여부에 따라 달라지므로 참고용입니다.",
+    }
+
+
+@server.tool()
+def hash_text(text: str, algorithms: list[str] | None = None) -> dict[str, Any]:
+    """텍스트의 해시(SHA-256 등)와 base64 지문을 계산한다.
+
+    Args:
+        text: 해시할 텍스트(UTF-8)
+        algorithms: 사용할 알고리즘 목록(기본 ["sha256","sha1","md5"])
+    Returns:
+        ok, bytes, hashes ({알고리즘: {hex, base64}}), error
+    """
+    algos = algorithms or ["sha256", "sha1", "md5"]
+    raw = text.encode("utf-8")
+    out: dict[str, Any] = {}
+    for a in algos:
+        name = a.strip().lower().replace("-", "")
+        if name not in hashlib.algorithms_available or name.startswith("shake"):
+            return {"ok": False, "error": f"지원하지 않는 해시 알고리즘입니다: {a} (예: sha256, sha512, sha1, md5)"}
+        d = hashlib.new(name, raw).digest()
+        out[name] = {"hex": d.hex(), "base64": base64.b64encode(d).decode("ascii")}
+    return {"ok": True, "bytes": len(raw), "hashes": out}
 
 
 if __name__ == "__main__":
