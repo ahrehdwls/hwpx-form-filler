@@ -32,7 +32,21 @@ re-reads the document to verify each value landed, and returns the filled `.hwpx
 | `romanize_korean` | Revised Romanization (국어의 로마자 표기법) of Hangul text, syllable by syllable: `한글` → `hangeul` (phonetic changes and conventional spellings not applied — noted in `note`) |
 
 The `*` path tools take a local file path (stdio mode). The `*_packed` tools take base64 and are what the hosted endpoint serves.
-The last eight are small Korean paperwork/text/date helpers that run with no external API. Holiday dates come from the `holidays` package; temporary holidays declared ad hoc by the government may not be included.
+The last eight are small Korean paperwork/text/date helpers that run with no external API.
+
+## General-purpose tools (any language, v1.5.0)
+
+Not tied to Korean paperwork — useful to any agent. Each is $0.01 per call via x402.
+
+| Tool | What it does |
+| --- | --- |
+| `fetch_url` | Fetch a web page or PDF URL and return title, description, readable body text (`max_chars`, default 8000). HTML tags/scripts stripped; PDFs return per-page text. Private/loopback addresses are refused. |
+| `pdf_to_text` | Decode a base64 PDF and return per-page text (`max_pages` 20 default). Encrypted PDFs without a password are refused. |
+| `check_domain` | Public DNS lookup (Google/Cloudflare DoH): A, MX, NS, TXT, plus SPF and DMARC policy. Knows a null MX (`0 .`) means "receives no mail". |
+| `validate_email` | Syntax check + MX lookup by domain → `accepts_mail` guess. Does not prove the mailbox exists. |
+| `convert_timezone` | Convert an ISO datetime or Unix timestamp between IANA time zones (e.g. `2026-12-20T09:00` Asia/Seoul → America/New_York). Empty input = now. |
+| `cron_next` | Next N runs of a 5-field cron expression in a time zone (croniter). |
+ Holiday dates come from the `holidays` package; temporary holidays declared ad hoc by the government may not be included.
 
 ## Hosted usage
 
@@ -40,7 +54,7 @@ Add the gateway as a remote MCP server (an API key from MCPize is required once 
 
 - **Free tier**: 300 calls/month
 - **Pro**: $9/month, 5,000 calls
-- **Pay per call (x402, USDC on Base)**: $0.01 `analyze_form_packed` / `read_text` / `analyze_form` / `amount_to_korean` / `check_business_number` / `format_phone_number` / `korean_text_stats` / `extract_choseong` / `split_jamo` / `join_jamo` / `korean_holidays` / `korean_business_day` / `korean_age` / `romanize_korean`, $0.02 `fill_form_packed` / `fill_fields` / `fill_cells`
+- **Pay per call (x402, USDC on Base)**: $0.01 `analyze_form_packed` / `read_text` / `analyze_form` / `amount_to_korean` / `check_business_number` / `format_phone_number` / `korean_text_stats` / `extract_choseong` / `split_jamo` / `join_jamo` / `korean_holidays` / `korean_business_day` / `korean_age` / `romanize_korean` / `fetch_url` / `pdf_to_text` / `check_domain` / `validate_email` / `convert_timezone` / `cron_next`, $0.02 `fill_form_packed` / `fill_fields` / `fill_cells`
 
 Typical flow: send the form to `analyze_form_packed` → fill fields and/or cells with `fill_form_packed` →
 the response contains `hwpx_base64` (the filled document) and a `report` with `verified` per field.
@@ -98,6 +112,7 @@ Set `HWPX_MCP_TRANSPORT=streamable-http` (or `PORT`) to serve the hosted mode lo
 - Table cell edits address cells by `(row, col)` from `analyze_form`'s output (0-based).
 - The server checks that values were written; it does not validate whether the content is legally or factually correct.
 - Documents are processed in memory for each call and are not stored by the server.
+- `fetch_url` reads up to 5 MB with a 15 s timeout and refuses private, loopback, link-local and reserved IPs (also on redirects). `check_domain`/`validate_email` answer from public DoH resolvers only.
 
 ## Files
 
