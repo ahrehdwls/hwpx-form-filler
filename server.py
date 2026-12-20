@@ -10,10 +10,20 @@ from __future__ import annotations
 
 import base64
 import datetime as _dt
+import io
+import ipaddress
+import json
 import os
+import re
+import socket
 import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import holidays as _holidays
 from hwpx import HwpxDocument
@@ -29,7 +39,11 @@ server = MCPServer(
         "서류 작성에 쓰이는 도우미 도구도 있습니다: amount_to_korean(금액 한글 표기), "
         "check_business_number(사업자등록번호 검증), format_phone_number(전화번호 정리), "
         "korean_holidays(한국 공휴일 목록), korean_business_day(영업일 계산), "
-        "korean_age(만 나이·연 나이·세는나이 계산), romanize_korean(한글 로마자 표기)."
+        "korean_age(만 나이·연 나이·세는나이 계산), romanize_korean(한글 로마자 표기). "
+        "한글과 무관한 범용 도구도 있습니다: fetch_url(웹 페이지·PDF 본문 읽기), "
+        "pdf_to_text(PDF base64 → 텍스트), check_domain(DNS·SPF·DMARC 확인), "
+        "validate_email(이메일 형식·MX 점검), convert_timezone(시간대 변환), "
+        "cron_next(크론 식 다음 실행 시각)."
     ),
 )
 
@@ -727,6 +741,364 @@ def romanize_korean(text: str, capitalize_words: bool = False) -> dict[str, Any]
         "romanized": s,
         "note": "국어의 로마자 표기법 표음을 글자 단위로 적용한 근사치입니다. 음운 변동(자음 동화·ㄴ 첨가 등)과 인명·기관의 관용 표기는 반영하지 않습니다.",
     }
+
+
+
+# ---------- 범용 도구 (웹·DNS·시간·PDF, 2026-12-20 v1.5.0) ----------
+
+_UA = "Mozilla/5.0 (compatible; rium-mcp/1.5; +https://github.com/ahrehdwls/hwpx-form-filler)"
+
+
+def _assert_public_url(url: str) -> None:
+    p = urllib.parse.urlsplit(url)
+    if p.scheme not in ("http", "https"):
+        raise ValueError("http/https 주소만 허용합니다")
+    host = p.hostname
+    if not host:
+        raise ValueError("호스트가 없는 주소입니다")
+    port = p.port or (443 if p.scheme == "https" else 80)
+    for info in socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP):
+        ip = ipaddress.ip_address(info[4][0])
+        if (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+                or ip.is_multicast or ip.is_unspecified):
+            raise ValueError("내부·사설 주소는 열 수 없습니다")
+
+
+class _SafeRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _assert_public_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+class _PageReader(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.title = ""
+        self.desc = ""
+        self._skip = 0
+        self._in_title = False
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        t = tag.lower()
+        if t in ("script", "style", "noscript", "svg"):
+            self._skip += 1
+        elif t == "title":
+            self._in_title = True
+        elif t == "meta":
+            a = {k.lower(): (v or "") for k, v in attrs}
+            key = (a.get("name") or a.get("property") or "").lower()
+            if key in ("description", "og:description") and not self.desc:
+                self.desc = a.get("content", "")
+        elif t in ("p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "section", "article", "blockquote", "pre"):
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        t = tag.lower()
+        if t in ("script", "style", "noscript", "svg"):
+            self._skip = max(0, self._skip - 1)
+        elif t == "title":
+            self._in_title = False
+
+    def handle_data(self, data):
+        if self._skip:
+            return
+        if self._in_title:
+            self.title += data
+        else:
+            self.parts.append(data)
+
+
+@server.tool()
+def fetch_url(url: str, max_chars: int = 8000) -> dict[str, Any]:
+    """웹 페이지나 PDF의 주소를 받아 제목·설명·본문 텍스트를 돌려준다. 가입 없이 쓸 수 있는 범용 도구.
+
+    Args:
+        url: http/https 주소
+        max_chars: 본문 텍스트 최대 글자 수(기본 8000, 최대 50000)
+    Returns:
+        ok, url(최종 주소), status, content_type, title, description, text,
+        text_length, truncated — HTML은 본문만, PDF는 쪽별 텍스트를 뽑는다.
+    """
+    max_chars = max(200, min(int(max_chars), 50000))
+    try:
+        _assert_public_url(url)
+    except Exception as e:
+        return {"ok": False, "url": url, "error": f"주소를 열 수 없습니다: {e}"}
+    opener = urllib.request.build_opener(_SafeRedirect)
+    req = urllib.request.Request(url, headers={"User-Agent": _UA, "Accept": "*/*"})
+    try:
+        with opener.open(req, timeout=15) as r:
+            final_url = r.geturl()
+            status = r.status
+            ctype = (r.headers.get_content_type() or "").lower()
+            charset = r.headers.get_content_charset() or "utf-8"
+            raw = r.read(5 * 1024 * 1024)
+    except urllib.error.HTTPError as e:
+        return {"ok": False, "url": url, "status": e.code, "error": f"HTTP {e.code}: {e.reason}"}
+    except Exception as e:
+        return {"ok": False, "url": url, "error": f"요청 실패: {e}"}
+
+    if ctype == "application/pdf" or raw[:5] == b"%PDF-":
+        try:
+            from pypdf import PdfReader
+            rd = PdfReader(io.BytesIO(raw))
+            pages = [(pg.extract_text() or "").strip() for pg in rd.pages]
+            text = "\n\n".join(pages).strip()
+            return {"ok": True, "url": final_url, "status": status, "content_type": "application/pdf",
+                    "pdf_pages": len(pages), "title": None, "description": None,
+                    "text": text[:max_chars], "text_length": len(text), "truncated": len(text) > max_chars,
+                    "note": "PDF 쪽별 텍스트를 추출했습니다. 스캔 이미지 PDF는 글자가 없을 수 있습니다."}
+        except Exception as e:
+            return {"ok": False, "url": final_url, "status": status, "error": f"PDF를 읽지 못했습니다: {e}"}
+
+    if ctype in ("text/html", "application/xhtml+xml"):
+        html_text = raw.decode(charset, errors="replace")
+        rd = _PageReader()
+        rd.feed(html_text)
+        text = re.sub(r"[ \t\r\f\v]+", " ", "".join(rd.parts))
+        text = "\n".join(line.strip() for line in text.splitlines() if line.strip())
+        return {"ok": True, "url": final_url, "status": status, "content_type": ctype,
+                "title": " ".join(rd.title.split()) or None,
+                "description": " ".join(rd.desc.split()) or None,
+                "text": text[:max_chars], "text_length": len(text), "truncated": len(text) > max_chars}
+
+    if ctype.startswith("text/") or ctype in ("application/json", "application/xml", "application/x-yaml"):
+        text = raw.decode(charset, errors="replace")
+        return {"ok": True, "url": final_url, "status": status, "content_type": ctype,
+                "title": None, "description": None,
+                "text": text[:max_chars], "text_length": len(text), "truncated": len(text) > max_chars}
+
+    return {"ok": True, "url": final_url, "status": status, "content_type": ctype,
+            "title": None, "description": None, "text": "", "text_length": 0, "truncated": False,
+            "note": f"텍스트로 바꿀 수 없는 형식입니다({ctype})."}
+
+
+def _doh(name: str, qtype: str) -> list[str]:
+    q = urllib.parse.urlencode({"name": name, "type": qtype})
+    last: Exception | None = None
+    for base in ("https://dns.google/resolve?", "https://cloudflare-dns.com/dns-query?"):
+        try:
+            req = urllib.request.Request(base + q, headers={"Accept": "application/dns-json", "User-Agent": _UA})
+            with urllib.request.urlopen(req, timeout=8) as r:
+                data = json.loads(r.read().decode("utf-8"))
+            return [str(a.get("data", "")).strip('"') for a in data.get("Answer", [])]
+        except Exception as e:
+            last = e
+    raise RuntimeError(str(last) if last else "DNS 조회 실패")
+
+
+def _clean_domain(domain: str) -> str:
+    d = domain.strip().lower()
+    if "://" in d:
+        d = urllib.parse.urlsplit(d).hostname or ""
+    d = d.split("/")[0].split(":")[0].rstrip(".")
+    if not d or any(c.isspace() for c in d):
+        raise ValueError("도메인 형식이 아닙니다")
+    return d.encode("idna").decode("ascii")
+
+
+@server.tool()
+def check_domain(domain: str) -> dict[str, Any]:
+    """도메인의 DNS 레코드(A·MX·NS·TXT)와 SPF·DMARC 설정을 확인한다 — 메일 발송 가능 여부·도메인 평판 점검용.
+
+    Args:
+        domain: "example.com" (http:// 나 경로가 붙어도 됩니다)
+    Returns:
+        ok, domain, a, mx, ns, spf, dmarc_policy, booleans(has_a·has_mx·has_spf·has_dmarc)
+    """
+    try:
+        d = _clean_domain(domain)
+    except Exception as e:
+        return {"ok": False, "domain": domain, "error": str(e)}
+    out: dict[str, Any] = {"ok": True, "domain": d}
+    try:
+        out["a"] = _doh(d, "A")
+    except Exception as e:
+        out["a"] = []
+        out["dns_error"] = str(e)
+    for key, qt in (("mx", "MX"), ("ns", "NS"), ("txt", "TXT")):
+        try:
+            out[key] = _doh(d, qt)
+        except Exception:
+            out[key] = []
+    spf = [t for t in out["txt"] if t.lower().startswith("v=spf1")]
+    out["spf"] = spf[0] if spf else None
+    dmarc_vals: list[str] = []
+    try:
+        dmarc_vals = _doh("_dmarc." + d, "TXT")
+    except Exception:
+        pass
+    dmarc = [t for t in dmarc_vals if t.lower().startswith("v=dmarc1")]
+    policy = None
+    if dmarc:
+        m = re.search(r"\bp\s*=\s*(\w+)", dmarc[0], re.I)
+        policy = m.group(1).lower() if m else None
+    out["dmarc_policy"] = policy
+    null_mx = any(m.strip() == "." or m.strip().endswith(" .") for m in out["mx"])
+    if null_mx:
+        out["mx"] = []
+    out["has_a"] = bool(out["a"])
+    out["has_mx"] = bool(out["mx"])
+    out["has_spf"] = bool(spf)
+    out["has_dmarc"] = bool(dmarc)
+    out["note"] = "공개 DNS-over-HTTPS(Google·Cloudflare)로 조회한 값입니다. SOA·CAA 등 다른 레코드는 다루지 않습니다."
+    if null_mx:
+        out["note"] += " null MX(RFC 7505): 이 도메인은 메일을 받지 않겠다고 선언한 도메인입니다."
+    return out
+
+
+@server.tool()
+def validate_email(email: str) -> dict[str, Any]:
+    """이메일 주소의 형식을 확인하고 도메인의 MX 레코드로 수신 가능성을 점검한다.
+
+    Args:
+        email: 확인할 주소
+    Returns:
+        ok, valid_syntax, domain, mx_count, mx, accepts_mail(추정), note
+    """
+    e = (email or "").strip()
+    if len(e) > 254 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", e):
+        return {"ok": True, "email": e, "valid_syntax": False, "note": "이메일 형식이 아닙니다."}
+    d = e.rsplit("@", 1)[1].lower()
+    try:
+        d = _clean_domain(d)
+    except Exception as ex:
+        return {"ok": True, "email": e, "valid_syntax": False, "note": str(ex)}
+    mx: list[str] = []
+    has_a = False
+    try:
+        mx = [m.split(None, 1)[-1].rstrip(".") for m in _doh(d, "MX")]
+    except Exception:
+        pass
+    try:
+        has_a = bool(_doh(d, "A"))
+    except Exception:
+        pass
+    return {"ok": True, "email": e, "valid_syntax": True, "domain": d,
+            "mx_count": len(mx), "mx": mx[:10],
+            "accepts_mail": bool(mx or has_a),
+            "note": "MX가 있어도 실제 수신이나 주소의 실재는 보장하지 않습니다. 도메인에 A만 있으면 MX 없이 받는 것으로 추정합니다."}
+
+
+@server.tool()
+def convert_timezone(datetime_text: str = "", from_tz: str = "UTC", to_tz: str = "Asia/Seoul") -> dict[str, Any]:
+    """날짜·시간을 한 시간대에서 다른 시간대로 바꾼다(회의 시간·마감 시각 변환).
+
+    Args:
+        datetime_text: ISO 형식("2026-12-20T09:00", 오프셋이 있으면 그 기준) 또는 유닉스 타임스탬프. 비우면 지금
+        from_tz: datetime_text에 오프셋이 없을 때 해석할 시간대(예: "America/New_York")
+        to_tz: 바꿀 시간대 IANA 이름(예: "Asia/Seoul", "UTC")
+    Returns:
+        ok, iso, local("2026-12-20 18:00 Sunday"), weekday, timezone, utc_offset, timestamp, note
+    """
+    try:
+        tz_to = ZoneInfo(to_tz)
+    except Exception:
+        return {"ok": False, "error": f"'{to_tz}' 시간대를 찾을 수 없습니다. 예: Asia/Seoul, America/New_York, UTC"}
+    raw = (datetime_text or "").strip()
+    try:
+        if not raw:
+            dt = _dt.datetime.now(_dt.timezone.utc)
+        elif re.fullmatch(r"\d{10}(\.\d+)?", raw):
+            dt = _dt.datetime.fromtimestamp(float(raw), _dt.timezone.utc)
+        else:
+            dt = _dt.datetime.fromisoformat(raw.replace("Z", "+00:00").replace(" ", "T", 1) if "T" not in raw and " " in raw else raw.replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                try:
+                    dt = dt.replace(tzinfo=ZoneInfo(from_tz))
+                except Exception:
+                    return {"ok": False, "error": f"'{from_tz}' 시간대를 찾을 수 없습니다."}
+    except Exception as ex:
+        return {"ok": False, "error": f"날짜를 읽지 못했습니다: {ex}"}
+    out = dt.astimezone(tz_to)
+    off = out.utcoffset() or _dt.timedelta(0)
+    total_min = int(off.total_seconds() // 60)
+    sign = "+" if total_min >= 0 else "-"
+    days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    return {"ok": True, "input": raw or "now", "iso": out.isoformat(),
+            "local": out.strftime("%Y-%m-%d %H:%M") + " (" + days[out.weekday()] + ")",
+            "weekday": days[out.weekday()], "timezone": to_tz,
+            "utc_offset": f"{sign}{abs(total_min)//60:02d}:{abs(total_min)%60:02d}",
+            "timestamp": int(out.timestamp())}
+
+
+@server.tool()
+def cron_next(cron_expression: str, count: int = 5, timezone: str = "UTC", start: str | None = None) -> dict[str, Any]:
+    """크론 식(5칸: 분 시 일 월 요일)이 앞으로 언제 실행되는지 계산한다 — 스케줄 검증용.
+
+    Args:
+        cron_expression: 예 "0 9 * * 1-5" (평일 09:00)
+        count: 몇 번까지(기본 5, 최대 20)
+        timezone: 기준 시간대 IANA 이름(기본 UTC)
+        start: 계산 시작 시각 ISO(생략 시 지금)
+    Returns:
+        ok, timezone, next_run: [{iso, local, weekday}]
+    """
+    try:
+        from croniter import croniter
+    except Exception as e:
+        return {"ok": False, "error": f"croniter를 불러오지 못했습니다: {e}"}
+    n = max(1, min(int(count), 20))
+    try:
+        tz = ZoneInfo(timezone)
+    except Exception:
+        return {"ok": False, "error": f"'{timezone}' 시간대를 찾을 수 없습니다."}
+    base = _dt.datetime.now(tz)
+    if start:
+        try:
+            base = _dt.datetime.fromisoformat(start.replace("Z", "+00:00"))
+            base = base.replace(tzinfo=tz) if base.tzinfo is None else base.astimezone(tz)
+        except Exception as ex:
+            return {"ok": False, "error": f"start를 읽지 못했습니다: {ex}"}
+    if not croniter.is_valid(cron_expression):
+        return {"ok": False, "error": "크론 식이 잘못됐습니다. 5칸(분 시 일 월 요일) 형식으로 주세요."}
+    days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    itr = croniter(cron_expression, base)
+    runs = []
+    for _ in range(n):
+        nxt = itr.get_next(_dt.datetime)
+        runs.append({"iso": nxt.isoformat(), "local": nxt.strftime("%Y-%m-%d %H:%M"),
+                     "weekday": days[nxt.weekday()]})
+    return {"ok": True, "cron_expression": cron_expression, "timezone": timezone, "from": base.isoformat(), "next_run": runs}
+
+
+@server.tool()
+def pdf_to_text(pdf_base64: str, max_pages: int = 20, max_chars: int = 20000) -> dict[str, Any]:
+    """PDF 파일(base64)에서 글자를 뽑아 쪽별 텍스트로 돌려준다.
+
+    Args:
+        pdf_base64: PDF 파일 내용의 base64
+        max_pages: 읽을 최대 쪽 수(기본 20)
+        max_chars: 돌려줄 텍스트 최대 글자 수
+    Returns:
+        ok, pages_total, pages_read, text, truncated, note
+    """
+    try:
+        raw = base64.b64decode(pdf_base64, validate=False)
+    except Exception as e:
+        return {"ok": False, "error": f"base64를 디코드하지 못했습니다: {e}"}
+    if raw[:5] != b"%PDF-":
+        return {"ok": False, "error": "PDF 파일이 아닙니다(%PDF- 헤더 없음)."}
+    try:
+        from pypdf import PdfReader
+        rd = PdfReader(io.BytesIO(raw))
+        if rd.is_encrypted:
+            try:
+                rd.decrypt("")
+            except Exception:
+                return {"ok": False, "error": "암호가 걸린 PDF입니다. 암호 없는 PDF만 지원합니다."}
+        total = len(rd.pages)
+        chunk = []
+        for i in range(min(total, max(1, int(max_pages)))):
+            t = (rd.pages[i].extract_text() or "").strip()
+            chunk.append(f"[page {i + 1}]\n{t}")
+        text = "\n\n".join(chunk)
+    except Exception as e:
+        return {"ok": False, "error": f"PDF를 읽지 못했습니다: {e}"}
+    return {"ok": True, "pages_total": total, "pages_read": len(chunk), "text": text[:max_chars],
+            "text_length": len(text), "truncated": len(text) > max_chars,
+            "note": "텍스트가 든 PDF만 읽힙니다. 스캔 이미지 PDF는 비어 있을 수 있습니다."}
 
 
 if __name__ == "__main__":
