@@ -2,12 +2,12 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.ahrehdwls/hwpx-form-filler",
   "title": "HWPX Form Filler",
-  "description": "Hosted MCP that fills Korean HWPX (Hangul) forms; also Korean amount, phone, text, holiday checks.",
+  "description": "Hosted MCP that fills Korean HWPX (Hangul) forms; also Korean amount, age, holiday, romanization.",
   "repository": {
     "url": "https://github.com/ahrehdwls/hwpx-form-filler",
     "source": "github"
   },
-  "version": "1.3.0",
+  "version": "1.4.0",
   "remotes": [
     {
       "type": "streamable-http",
