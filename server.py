@@ -28,7 +28,8 @@ server = MCPServer(
         "analyze_form_packed / fill_form_packed에 hwpx를 base64로 넘기세요. "
         "서류 작성에 쓰이는 도우미 도구도 있습니다: amount_to_korean(금액 한글 표기), "
         "check_business_number(사업자등록번호 검증), format_phone_number(전화번호 정리), "
-        "korean_holidays(한국 공휴일 목록), korean_business_day(영업일 계산)."
+        "korean_holidays(한국 공휴일 목록), korean_business_day(영업일 계산), "
+        "korean_age(만 나이·연 나이·세는나이 계산), romanize_korean(한글 로마자 표기)."
     ),
 )
 
@@ -91,22 +92,47 @@ def _analyze(src: Path) -> dict[str, Any]:
                     "cells": cells_out,
                 }
             )
-    return {"fields": fields, "tables": out_tables, "blank_cells": blank_cells}
+    counts: dict[str, int] = {}
+    for f in fields:
+        counts[f["name"]] = counts.get(f["name"], 0) + 1
+    duplicates = [{"name": n, "count": c} for n, c in counts.items() if c > 1]
+    return {"fields": fields, "tables": out_tables, "blank_cells": blank_cells,
+            "duplicate_fields": duplicates,
+            "note": ("같은 이름의 누름틀이 여러 개 있습니다: " + ", ".join(f"{d['name']}×{d['count']}" for d in duplicates)
+                     + ". fill_fields는 그 이름의 누름틀을 모두 같은 값으로 채웁니다.") if duplicates else ""}
 
 
 def _fill_fields(src: Path, values: dict[str, str], out: Path) -> dict[str, Any]:
     with HwpxDocument.open(str(src)) as doc:
-        known = {f.name for f in doc.fields.all}
-        present = {k: v for k, v in values.items() if k in known}
+        slots = [(i, f.name) for i, f in enumerate(doc.fields.all)]
+        counts: dict[str, int] = {}
+        for _, n in slots:
+            counts[n] = counts.get(n, 0) + 1
+        known = set(counts)
+        present = {k: str(v) for k, v in values.items() if k in known}
         not_found = [k for k in values if k not in known]
-        if present:
-            doc.fields.fill_many(present)
+        duplicates = [{"name": n, "count": c} for n, c in counts.items() if c > 1]
+        for i, n in slots:
+            if n in present:
+                doc.fields.fill(present[n], index=i)
         doc.save(str(out))
-    # 다시 읽어 확인
+    # 다시 읽어 확인 — 같은 이름이 여러 개면 전부 같은 값이어야 통과
     with HwpxDocument.open(str(out)) as d2:
-        current = {f.name: ("" if f.is_placeholder else (f.value or "")) for f in d2.fields.all}
-    verified = {k: (current.get(k) == v) for k, v in present.items()}
+        seen: dict[str, list[str]] = {}
+        for f in d2.fields.all:
+            seen.setdefault(f.name, []).append("" if f.is_placeholder else (f.value or ""))
+    verified = {
+        k: (len(seen.get(k, [])) == counts.get(k, 0) and all(x == v for x in seen.get(k, [])))
+        for k, v in present.items()
+    }
     failed = [k for k, ok in verified.items() if not ok]
+    msg = "모든 값이 문서에 들어간 것을 다시 읽어 확인했습니다." if not failed else (
+        "다시 읽어 보니 다음 필드의 값이 들어가지 않았습니다: " + ", ".join(failed)
+    )
+    if duplicates:
+        msg += " 같은 이름의 누름틀이 여러 개여서 모두 같은 값으로 채웠습니다: " + ", ".join(
+            f"{d['name']}×{d['count']}" for d in duplicates
+        )
     return {
         "output": str(out),
         "ok": not failed,
@@ -114,9 +140,8 @@ def _fill_fields(src: Path, values: dict[str, str], out: Path) -> dict[str, Any]
         "notFound": not_found,
         "verified": verified,
         "failed": failed,
-        "message": "모든 값이 문서에 들어간 것을 다시 읽어 확인했습니다." if not failed else (
-            "다시 읽어 보니 다음 필드의 값이 들어가지 않았습니다: " + ", ".join(failed)
-        ),
+        "duplicateFields": duplicates,
+        "message": msg,
     }
 
 
@@ -614,6 +639,94 @@ def korean_business_day(date: str, offset_days: int = 0) -> dict[str, Any]:
     result["skipped"] = skipped
     result["note"] = _HOLIDAY_NOTE
     return result
+
+
+# ---------- 만 나이 · 로마자 ----------
+
+@server.tool()
+def korean_age(birth_date: str, reference_date: str | None = None) -> dict[str, Any]:
+    """생년월일로 만 나이·연 나이·세는나이와 다음 생일까지 남은 날을 계산한다.
+
+    Args:
+        birth_date: 생년월일 (YYYY-MM-DD)
+        reference_date: 기준 날짜 (YYYY-MM-DD, 생략하면 오늘)
+
+    Returns:
+        international_age (만 나이), year_age (연 나이), korean_age (세는나이), korean_label (예: "만 36세"),
+        next_birthday, days_to_next_birthday, birthday_this_year_passed
+    """
+    try:
+        b = _dt.date.fromisoformat(birth_date.strip())
+        r = _dt.date.fromisoformat(reference_date.strip()) if reference_date else _dt.date.today()
+    except Exception:
+        raise ValueError("날짜는 YYYY-MM-DD 형식이어야 합니다")
+    if b > r:
+        raise ValueError("생년월일이 기준 날짜보다 늦습니다")
+    had = (r.month, r.day) >= (b.month, b.day)
+    international = r.year - b.year - (0 if had else 1)
+    year_age = r.year - b.year
+    se = year_age + 1
+    # 다음 생일
+    def _bday(year: int) -> _dt.date:
+        try:
+            return _dt.date(year, b.month, b.day)
+        except ValueError:  # 2월 29일생, 평년
+            return _dt.date(year, 2, 28)
+    nb = _bday(r.year)
+    if nb < r:
+        nb = _bday(r.year + 1)
+    return {
+        "birth_date": b.isoformat(),
+        "reference_date": r.isoformat(),
+        "international_age": international,
+        "year_age": year_age,
+        "korean_age": se,
+        "korean_label": f"만 {international}세",
+        "next_birthday": nb.isoformat(),
+        "days_to_next_birthday": (nb - r).days,
+        "birthday_this_year_passed": had,
+        "note": "2023-06-28부터 법적 나이는 만 나이입니다. 2월 29일생의 평년 생일은 2월 28일로 계산합니다.",
+    }
+
+
+_RR_INITIAL = ["g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h"]
+_RR_MEDIAL = ["a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo", "we", "wi", "yu", "eu", "ui", "i"]
+_RR_FINAL = ["", "k", "k", "ks", "n", "nj", "n", "t", "l", "k", "lm", "lb", "ls", "lt", "lp", "l", "m", "p", "ps", "t", "t", "ng", "t", "t", "k", "t", "p", "t"]
+_RR_R_DROP_MEDIAL = {2, 3, 6, 7, 12, 17, 20}  # ㅑ ㅒ ㅕ ㅖ ㅛ ㅠ ㅣ 앞의 ㄹ은 탈락
+
+
+@server.tool()
+def romanize_korean(text: str, capitalize_words: bool = False) -> dict[str, Any]:
+    """한글을 국어의 로마자 표기법으로 로마자 표기한다 (글자 단위 근사, 국어 병기 없음).
+
+    Args:
+        text: 한글 문자열 (한글이 아닌 글자는 그대로 둠)
+        capitalize_words: True면 띄어쓰기로 나눈 각 단어의 첫 글자를 대문자로
+
+    Returns:
+        romanized, note (음운 변동·관용 표기 미반영 안내)
+    """
+    out: list[str] = []
+    for ch in text:
+        code = ord(ch)
+        if 0xAC00 <= code <= 0xD7A3:
+            idx = code - 0xAC00
+            ini, med, fin = idx // 588, (idx % 588) // 28, idx % 28
+            if ini == 5 and med in _RR_R_DROP_MEDIAL:
+                lead = ""
+            else:
+                lead = _RR_INITIAL[ini]
+            out.append(lead + _RR_MEDIAL[med] + _RR_FINAL[fin])
+        else:
+            out.append(ch)
+    s = "".join(out)
+    if capitalize_words:
+        s = " ".join(w[:1].upper() + w[1:] for w in s.split(" "))
+    return {
+        "input": text,
+        "romanized": s,
+        "note": "국어의 로마자 표기법 표음을 글자 단위로 적용한 근사치입니다. 음운 변동(자음 동화·ㄴ 첨가 등)과 인명·기관의 관용 표기는 반영하지 않습니다.",
+    }
 
 
 if __name__ == "__main__":
