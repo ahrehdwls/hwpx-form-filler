@@ -3,8 +3,9 @@ version: 1
 name: hwpx-form-filler
 description: |-
   한글(HWPX) 양식 자동 채우기 MCP 서버. 양식을 받아 누름틀(필드)과 표의 빈 칸에 값을 채워
-  제출용 HWPX로 돌려준다. 공공기관·학교·회사의 한글 서식 작성에 쓰고,
-  금액 한글 표기(일금 …원정)·사업자등록번호 검증·전화번호 정리, 글자 수 세기·초성 추출·자모 분해/결합, 한국 공휴일·영업일 계산 도구도 함께 제공한다.
+  제출용 HWPX로 돌려주고, 금액 한글 표기·사업자등록번호 검증·전화번호 정리·한국 공휴일·영업일·만 나이·로마자 표기 도구를 제공한다.
+  범용 도구도 함께 있다: 웹 페이지·PDF 읽기(fetch_url), PDF 텍스트 추출, 도메인 DNS·SPF·DMARC 확인,
+  이메일 MX 점검, 시간대 변환, 크론 식 다음 실행 시각.
 runtime: python
 entry: server.py
 build:
@@ -70,3 +71,21 @@ pricing:
     - name: "romanize_korean"
       price: "0.01"
       description: "한글을 국어의 로마자 표기법으로 표기 (한글 → hangeul, 글자 단위 근사)"
+    - name: "fetch_url"
+      price: "0.01"
+      description: "웹 페이지·PDF 주소로 제목·설명·본문 텍스트를 읽어 줌 (5MB·15초 제한)"
+    - name: "pdf_to_text"
+      price: "0.01"
+      description: "PDF(base64)에서 쪽별 텍스트를 추출함 (기본 20쪽)"
+    - name: "check_domain"
+      price: "0.01"
+      description: "도메인 DNS(A·MX·NS·TXT)와 SPF·DMARC 정책 확인"
+    - name: "validate_email"
+      price: "0.01"
+      description: "이메일 형식 확인과 도메인 MX 조회로 수신 가능성 점검"
+    - name: "convert_timezone"
+      price: "0.01"
+      description: "날짜·시간을 시간대 사이에서 변환 (회의 시간·마감 시각)"
+    - name: "cron_next"
+      price: "0.01"
+      description: "크론 식(분 시 일 월 요일)의 다음 실행 시각을 시간대 기준으로 계산"
