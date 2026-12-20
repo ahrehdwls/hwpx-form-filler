@@ -28,6 +28,8 @@ re-reads the document to verify each value landed, and returns the filled `.hwpx
 | `split_jamo` / `join_jamo` | Split Hangul syllables into compatibility jamo (`한글` → `ㅎㅏㄴㄱㅡㄹ`) and join them back |
 | `korean_holidays` | List Korean public holidays for a year (incl. substitute holidays); `weekday_only` to skip weekends. Based on 관공서의 공휴일에 관한 규정 (2026-05-01, incl. 노동절·제헌절) |
 | `korean_business_day` | Check whether a date is a Korean business day and add/subtract business days: `2026-12-24` + 1 → `2026-12-28` (skips Christmas and the weekend) |
+| `korean_age` | 만 나이 / 연 나이 / 세는나이 and days to the next birthday from a birth date: `1990-01-27` on `2026-12-20` → 만 36세, 세는나이 37 |
+| `romanize_korean` | Revised Romanization (국어의 로마자 표기법) of Hangul text, syllable by syllable: `한글` → `hangeul` (phonetic changes and conventional spellings not applied — noted in `note`) |
 
 The `*` path tools take a local file path (stdio mode). The `*_packed` tools take base64 and are what the hosted endpoint serves.
 The last eight are small Korean paperwork/text/date helpers that run with no external API. Holiday dates come from the `holidays` package; temporary holidays declared ad hoc by the government may not be included.
@@ -38,7 +40,7 @@ Add the gateway as a remote MCP server (an API key from MCPize is required once 
 
 - **Free tier**: 300 calls/month
 - **Pro**: $9/month, 5,000 calls
-- **Pay per call (x402, USDC on Base)**: $0.01 `analyze_form_packed` / `read_text` / `analyze_form` / `amount_to_korean` / `check_business_number` / `format_phone_number` / `korean_text_stats` / `extract_choseong` / `split_jamo` / `join_jamo` / `korean_holidays` / `korean_business_day`, $0.02 `fill_form_packed` / `fill_fields` / `fill_cells`
+- **Pay per call (x402, USDC on Base)**: $0.01 `analyze_form_packed` / `read_text` / `analyze_form` / `amount_to_korean` / `check_business_number` / `format_phone_number` / `korean_text_stats` / `extract_choseong` / `split_jamo` / `join_jamo` / `korean_holidays` / `korean_business_day` / `korean_age` / `romanize_korean`, $0.02 `fill_form_packed` / `fill_fields` / `fill_cells`
 
 Typical flow: send the form to `analyze_form_packed` → fill fields and/or cells with `fill_form_packed` →
 the response contains `hwpx_base64` (the filled document) and a `report` with `verified` per field.
@@ -70,6 +72,7 @@ What happens when something does not match:
 - A field name that is not on the form is listed in `notFound` — the server never guesses a similar field and never silently drops it. It is not filled.
 - A value that does not read back as sent is listed in `failed`, `ok` becomes `false`, and `message` names the fields.
 - There is no silent retry or auto-repair: what the server could not confirm is reported, not rewritten.
+- If two fields share the same name, `analyze_form*` lists them in `duplicate_fields` with a note, `fill_fields` fills every occurrence with the same value, and `verified` passes only when all of them read back that value (the report and `message` say so).
 - Honest limit: `fill_cells` (table cells) writes by `(table, row, col)` and does not re-read after writing; only `fill_fields` / `fill_form_packed` report `verified` / `failed`.
 
 ## Local usage (stdio)
