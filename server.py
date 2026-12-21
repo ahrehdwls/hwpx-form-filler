@@ -1589,7 +1589,7 @@ def text_diff(old_text: str, new_text: str, context: int = 3) -> dict[str, Any]:
         new_text: 새 텍스트
         context: 유니파이드 diff에 남길 앞뒤 같음 줄 수 (0~10, 기본 3)
     Returns:
-        ok, changed, added(늘어난 줄 수), removed(줄어든 줄 수), similarity(0~1), unified_diff
+        ok, changed, added(늘어난 줄 수), removed(줄어든 줄 수), similarity(0~1), unified_diff, removed_held_by(caller), notChecked
     """
     if len(old_text) > 200_000 or len(new_text) > 200_000:
         return {"ok": False, "error": "각 텍스트는 200,000자 이하여야 합니다"}
@@ -1616,7 +1616,12 @@ def text_diff(old_text: str, new_text: str, context: int = 3) -> dict[str, Any]:
         "removed": removed,
         "similarity": round(matcher.ratio(), 4),
         "unified_diff": diff,
-        "note": "줄 단위 비교입니다. 차이가 없으면 unified_diff는 빈 문자열입니다.",
+        "removed_held_by": "caller",
+        "notChecked": [
+            "줄 단위 비교만 수행 — 줄 안의 단어·문자 단위 변화나 이동은 따로 감지하지 않습니다",
+            "각 텍스트가 20만 자를 넘으면 비교하지 않고 오류를 반환합니다",
+        ],
+        "note": "줄 단위 비교입니다. 차이가 없으면 unified_diff는 빈 문자열입니다. 서버는 입력·결과를 저장하지 않으므로 삭제된 문구는 호출자 기록에만 있습니다(removed_held_by=caller).",
     }
 
 
