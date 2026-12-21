@@ -28,3 +28,5 @@ services:
         sync: false
       - key: PUBLIC_BASE_URL
         sync: false
+      - key: FREE_UNTIL
+        sync: false  # ISO-8601 UTC time, e.g. 2027-01-05T00:00:00Z; promo is on while in the future
