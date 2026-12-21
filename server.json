@@ -2,12 +2,12 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.ahrehdwls/hwpx-form-filler",
   "title": "HWPX Form Filler",
-  "description": "Hosted MCP for Korean HWPX forms plus web, PDF, data conversion, units and tax tools.",
+  "description": "Hosted MCP for Korean HWPX forms plus web, PDF, data conversion, units, holidays and tax tools.",
   "repository": {
     "url": "https://github.com/ahrehdwls/hwpx-form-filler",
     "source": "github"
   },
-  "version": "1.10.1",
+  "version": "1.11.0",
   "remotes": [
     {
       "type": "streamable-http",
