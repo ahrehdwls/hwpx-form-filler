@@ -3,6 +3,13 @@
 Korean crypto market data over x402 (USDC on Base, pay per call, no account, no API key).
 All numbers are read live at request time from public Upbit, Bithumb, OKX, Coinbase and CoinGecko endpoints, with the source and fetch time in every response. Not financial advice.
 
+## Launch promo — check GET /v1/promo
+
+The paid endpoints below are free right now while the launch promo is open (state and end time: GET /v1/promo). Send the same POST with the JSON body and no payment header; the response adds a "promo" object and the headers X-Promo-Active: true and X-Promo-Free-Until. When the window closes, x402 payment resumes automatically at the prices below. Directory probes (GET/HEAD) still return the 402 quote.
+
+Quick start while free:
+curl -s -X POST https://korea-crypto-x402.onrender.com/v1/kimchi-premium -H 'content-type: application/json' -d '{"coins":["BTC","ETH"]}'
+
 ## Paid endpoints (POST, JSON body)
 
 - POST /v1/kimchi-premium — $0.005
@@ -20,6 +27,7 @@ Payment: x402 "exact" scheme, USDC on Base mainnet (eip155:8453). An unpaid POST
 ## Free
 
 - GET /v1/sample — BTC premium only, free preview
+- GET /v1/promo — launch promo state (free window open? until when?)
 - GET /v1/pricing — prices
 - GET /health — status
 
