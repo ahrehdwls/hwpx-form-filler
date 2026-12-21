@@ -66,6 +66,7 @@ ROUTES: list[PaidRoute] = [
             "usd_krw": {"type": "number"}, "fx": {"type": "object"},
             "coins": {"type": "array", "items": {"type": "object"}},
             "price_unit": {"type": "string"}, "note": {"type": "string"},
+            "promo": {"type": "object"},
         }),
     ),
     PaidRoute(
@@ -90,6 +91,7 @@ ROUTES: list[PaidRoute] = [
         output_schema=_obj({
             "ok": {"type": "boolean"}, "as_of": {"type": "string"},
             "exchange": {"type": "string"}, "coins": {"type": "array", "items": {"type": "object"}},
+            "promo": {"type": "object"},
         }),
     ),
     PaidRoute(
@@ -112,6 +114,7 @@ ROUTES: list[PaidRoute] = [
         output_schema=_obj({
             "ok": {"type": "boolean"}, "as_of": {"type": "string"},
             "usd_krw": {"type": "number"}, "fx": {"type": "object"},
+            "promo": {"type": "object"},
         }),
     ),
 ]
