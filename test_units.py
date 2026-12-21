@@ -113,6 +113,15 @@ def main():
     check("unit_convert mismatch", u.get("ok") is False and "error" in u, u)
     u = server.unit_convert("abc", "m", "km")
     check("unit_convert bad value", u.get("ok") is False, u)
+    # world_holidays
+    w = server.world_holidays("us", 2026)
+    check("world_holidays US", w.get("count", 0) >= 10 and any(h["date"] == "2026-01-01" for h in w["holidays"]), w.get("count"))
+    w = server.world_holidays("XX", 2026)
+    check("world_holidays bad country", w.get("ok") is False and "error" in w, w)
+    try:
+        server.world_holidays("US", 1800); check("world_holidays year range", False, "no error")
+    except ValueError:
+        check("world_holidays year range", True, "")
 
     print("test_units: all checks passed")
 
