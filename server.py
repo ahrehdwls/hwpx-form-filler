@@ -51,7 +51,7 @@ server = MCPServer(
         "cron_next(크론 식 다음 실행 시각), hash_text(텍스트 해시·base64 지문). "
         "한국 금융 계산 도구도 있습니다: korean_vat(부가세 포함·별도 계산), "
         "korean_withholding_tax(원천세 3.3%·8.8%·15.4% 계산), url_metadata(페이지 메타·OG), "
-        "json_to_csv(JSON 배열 → CSV), csv_to_json(CSV → JSON 목록), text_diff(두 텍스트 차이 비교), unit_convert(단위 변환: 길이·무게·부피·넓이·속도·데이터·온도). "
+        "json_to_csv(JSON 배열 → CSV), csv_to_json(CSV → JSON 목록), text_diff(두 텍스트 차이 비교), unit_convert(단위 변환: 길이·무게·부피·넓이·속도·데이터·온도), world_holidays(다른 나라 공휴일 목록, ISO 2자리 국가 코드). "
         "fill_fields·fill_cells·fill_form_packed에 state_line='mark'를 주면 문서 끝에 날짜·회차가 있는 검증 기록 줄을 남기고, "
         "다음 회차에는 이력에 이어 갱신하며, 'clear'로 지울 수 있습니다."
     ),
@@ -753,6 +753,32 @@ def korean_holidays(year: int, weekday_only: bool = False) -> dict[str, Any]:
         "holidays": rows,
         "note": _HOLIDAY_NOTE,
     }
+
+
+@server.tool()
+def world_holidays(country: str, year: int, weekday_only: bool = False) -> dict[str, Any]:
+    """세계 여러 나라의 공휴일 목록을 돌려준다(ISO 2자리 국가 코드, 예: US, JP, DE).
+
+    Args:
+        country: ISO 3166-1 alpha-2 국가 코드 (KR은 korean_holidays 사용 권장)
+        year: 양력 연도
+        weekday_only: True면 토·일은 뺀다
+    Returns:
+        country, year, count, holidays: [{date, weekday, name}], note
+    """
+    code = (country or "").strip().upper()
+    if isinstance(year, bool) or not isinstance(year, int) or year < 1900 or year > 2100:
+        raise ValueError("year는 1900~2100 사이 정수여야 합니다")
+    if code not in _holidays.list_supported_countries():
+        return {"ok": False, "error": f"'{code}'는 지원하지 않는 국가 코드입니다. ISO 2자리 코드(US, JP, DE 등)를 쓰세요."}
+    cal = _holidays.country_holidays(code, years=[year])
+    rows = []
+    for d, name in sorted(cal.items()):
+        if weekday_only and d.weekday() >= 5:
+            continue
+        rows.append({"date": d.isoformat(), "weekday": _WEEKDAY_KO[d.weekday()], "name": name})
+    return {"country": code, "year": year, "count": len(rows), "holidays": rows,
+            "note": "이름은 라이브러리 원문(대개 영어)이며 나라마다 지방·종교 공휴일을 일부만 담습니다. 법정 공휴일 전체는 그 나라 공식 고시를 확인하세요."}
 
 
 @server.tool()
