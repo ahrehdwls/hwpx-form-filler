@@ -66,7 +66,7 @@ Each is $0.01 per call via x402.
 | --- | --- |
 | `url_metadata` | Read a page's `<head>` metadata: title, description, Open Graph / Twitter fields, OG image, canonical URL, favicons, language. No body text (use `fetch_url` for that); same SSRF guard as `fetch_url`. |
 | `json_to_csv` | Convert a JSON array of objects (or an object holding one such array) into CSV with a header row. Nested objects/arrays are written as JSON strings; delimiter `,` `;` `\t` `|`; up to 5,000 rows. |
-| `text_diff` | Compare two texts line by line: changed flag, added/removed line counts, similarity ratio (0–1), unified diff (`context` 0–10). Up to 200,000 characters each. |
+| `text_diff` | Compare two texts line by line: changed flag, added/removed line counts, similarity ratio (0–1), unified diff (`context` 0–10), `removed_held_by: "caller"` (server stores nothing), and a `notChecked` list. Up to 200,000 characters each (over that returns an error). |
 | `csv_to_json` | Convert CSV/TSV text into a list of objects using the first row as headers. Delimiter auto-detects; duplicate or empty headers are renamed; optional `infer_types` for numbers/booleans. Up to 5,000 rows. |
 
 ## Hosted usage
