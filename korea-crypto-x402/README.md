@@ -1,0 +1,51 @@
+# korea-crypto-x402
+
+Korean crypto market data over [x402](https://x402.org) (USDC on Base, per call, no account):
+the **Korea premium ("kimchi premium")**, Korean exchange tickers, and the USD/KRW rate implied by KRW-USDT.
+
+Every number is read **live at request time** from public endpoints — Upbit, Bithumb, OKX, Coinbase, CoinGecko, open.er-api — and returned with its source and fetch time. No API key, nothing stored, no financial advice.
+
+## Endpoints (paid, POST, JSON body)
+
+| Endpoint | Price | What it returns |
+| --- | --- | --- |
+| `POST /v1/kimchi-premium` | $0.005 | Per coin: Upbit KRW, Bithumb KRW, global USD (source named), USD/KRW, `premium_pct_upbit`, `premium_pct_bithumb`, `upbit_vs_bithumb_pct`. Body: `{"coins": ["BTC","ETH"]}` (omit for top 10). |
+| `POST /v1/korea-ticker` | $0.003 | One exchange (`upbit` or `bithumb`): last KRW, 24h change %, 24h traded value KRW. Body: `{"exchange":"upbit","coins":["BTC"]}`. |
+| `POST /v1/usdkrw` | $0.001 | USD/KRW implied by Upbit KRW-USDT, plus the daily reference rate and its update time. Body: `{}`. |
+
+Free: `GET /v1/sample` (BTC premium only, rate-limited), `GET /v1/pricing`, `GET /health`.
+`GET`/`HEAD` on a paid path returns the same 402 quote as an unpaid POST, so directory probes see the price.
+
+Example (`/v1/kimchi-premium`, trimmed):
+
+```json
+{"ok": true, "as_of": "2026-12-21T23:22:19Z", "usd_krw": 1357.0,
+ "fx": {"usdt_krw_upbit": 1357.0, "daily_reference": 1342.24, "source": "upbit KRW-USDT (live implied)"},
+ "coins": [{"coin": "BTC", "upbit_krw": 61105000.0, "bithumb_krw": 61180000.0,
+            "global_usd": 45047.8, "global_source": "okx:USDT",
+            "premium_pct_upbit": -0.04, "premium_pct_bithumb": 0.08, "upbit_vs_bithumb_pct": -0.12}]}
+```
+
+Definitions: `premium_pct = korean_krw / usd_krw / global_usd - 1` (so +0.08 means the Korean venue trades 0.08% above the global price). Global USD comes from OKX `BTC-USDT` first, then Coinbase `BTC-USD`, then CoinGecko; the response names which one answered (`global_source`).
+
+## How payment works
+
+The paid routes are wrapped by the official x402 SDK (`x402` Python, FastAPI middleware) and settled through the Coinbase CDP facilitator on Base mainnet (`eip155:8453`). The route catalog (`catalog.py`) also declares Bazaar discovery metadata (input/output schemas, example) so the endpoint is discoverable by agents. Paid calls are always paid — there is no free quota — so probes get a real 402.
+
+## Run locally
+
+```bash
+pip install -r requirements.txt
+FACILITATOR_PROVIDER=public X402_NETWORK=eip155:84532 \
+  X402_PAY_TO=0x<your testnet wallet> python -m uvicorn app:app --port 4022
+# or: python -c 'import core; print(core.kimchi_premium({"coins":["BTC","ETH"]}))'
+```
+
+## Limits and notes
+
+- Upbit/Bithumb KRW prices are last trade prices; global reference is a USDT pair on OKX (so a small USDT/USD basis is included in `premium_pct`).
+- Binance and Bybit answer Korean IPs with 403/451, so they are not used as the global reference.
+- A coin without a KRW market on a Korean exchange gets a per-row `error` instead of failing the whole call.
+- If every source for a request fails, the call returns HTTP 502 `{"error":"upstream_unavailable"}` instead of a made-up number.
+- `upbit_vs_bithumb_pct = upbit_krw / bithumb_krw - 1`.
+- Not financial advice; nothing is stored or logged beyond an anonymous usage line (endpoint, price, network).
