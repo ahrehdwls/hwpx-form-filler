@@ -13,7 +13,7 @@ Every number is read **live at request time** from public endpoints — Upbit, B
 | `POST /v1/korea-ticker` | $0.003 | One exchange (`upbit` or `bithumb`): last KRW, 24h change %, 24h traded value KRW. Body: `{"exchange":"upbit","coins":["BTC"]}`. |
 | `POST /v1/usdkrw` | $0.001 | USD/KRW implied by Upbit KRW-USDT, plus the daily reference rate and its update time. Body: `{}`. |
 
-Free: `GET /v1/sample` (BTC premium only, rate-limited), `GET /v1/pricing`, `GET /health`.
+Free: `GET /v1/sample` (BTC premium only, rate-limited), `GET /v1/promo`, `GET /v1/pricing`, `GET /health`.
 `GET`/`HEAD` on a paid path returns the same 402 quote as an unpaid POST, so directory probes see the price.
 
 Example (`/v1/kimchi-premium`, trimmed):
@@ -28,9 +28,18 @@ Example (`/v1/kimchi-premium`, trimmed):
 
 Definitions: `premium_pct = korean_krw / usd_krw / global_usd - 1` (so +0.08 means the Korean venue trades 0.08% above the global price). Global USD comes from OKX `BTC-USDT` first, then Coinbase `BTC-USD`, then CoinGecko; the response names which one answered (`global_source`).
 
+## Launch promo (limited-time free)
+
+Set the env var `FREE_UNTIL` to an ISO-8601 UTC time (for example `2027-01-05T00:00:00Z`). While that time is in the future, every paid `POST` route is served **free** — send the JSON body with no payment header and you get the data. The response carries a `promo` object and the headers `X-Promo-Active: true` / `X-Promo-Free-Until: <time>`. The promo ends by itself when the clock passes; x402 payment then resumes at the listed prices with nothing to redeploy. `GET /v1/promo` reports whether the window is open and how long is left. `GET`/`HEAD` directory probes keep returning the 402 quote during the promo so Bazaar-style listings stay indexable. Leave `FREE_UNTIL` empty to turn the promo off.
+
+```bash
+curl -s -X POST https://korea-crypto-x402.onrender.com/v1/kimchi-premium \
+  -H 'content-type: application/json' -d '{"coins":["BTC","ETH"]}'
+```
+
 ## How payment works
 
-The paid routes are wrapped by the official x402 SDK (`x402` Python, FastAPI middleware) and settled through the Coinbase CDP facilitator on Base mainnet (`eip155:8453`). The route catalog (`catalog.py`) also declares Bazaar discovery metadata (input/output schemas, example) so the endpoint is discoverable by agents. Paid calls are always paid — there is no free quota — so probes get a real 402.
+The paid routes are wrapped by the official x402 SDK (`x402` Python, FastAPI middleware) and settled through the Coinbase CDP facilitator on Base mainnet (`eip155:8453`). The route catalog (`catalog.py`) also declares Bazaar discovery metadata (input/output schemas, example) so the endpoint is discoverable by agents. Outside the promo window paid calls are always paid — there is no free quota — so probes get a real 402.
 
 ## Run locally
 
@@ -48,4 +57,4 @@ FACILITATOR_PROVIDER=public X402_NETWORK=eip155:84532 \
 - A coin without a KRW market on a Korean exchange gets a per-row `error` instead of failing the whole call.
 - If every source for a request fails, the call returns HTTP 502 `{"error":"upstream_unavailable"}` instead of a made-up number.
 - `upbit_vs_bithumb_pct = upbit_krw / bithumb_krw - 1`.
-- Not financial advice; nothing is stored or logged beyond an anonymous usage line (endpoint, price, network).
+- Not financial advice; nothing is stored or logged beyond an anonymous usage line (endpoint, paid/promo, price, network).
