@@ -58,7 +58,7 @@ Each is $0.01 per call via x402.
 | `hash_text` | SHA-256/SHA-1/MD5 (or any hashlib algorithm, e.g. sha512) hex and base64 digests of UTF-8 text. |
  Holiday dates come from the `holidays` package; temporary holidays declared ad hoc by the government may not be included.
 
-## Web metadata, data conversion & unit tools (v1.8.0–v1.10.0)
+## Web metadata, data conversion, unit, holiday & calendar tools (v1.8.0–v1.12.0)
 
 Each is $0.01 per call via x402.
 
@@ -67,7 +67,9 @@ Each is $0.01 per call via x402.
 | `url_metadata` | Read a page's `<head>` metadata: title, description, Open Graph / Twitter fields, OG image, canonical URL, favicons, language. No body text (use `fetch_url` for that); same SSRF guard as `fetch_url`. |
 | `json_to_csv` | Convert a JSON array of objects (or an object holding one such array) into CSV with a header row. Nested objects/arrays are written as JSON strings; delimiter `,` `;` `\t` `|`; up to 5,000 rows. |
 | `text_diff` | Compare two texts line by line: changed flag, added/removed line counts, similarity ratio (0–1), unified diff (`context` 0–10), `removed_held_by: "caller"` (server stores nothing), and a `notChecked` list. Up to 200,000 characters each (over that returns an error). |
-| `unit_convert` | 0.01 | Convert length, mass, volume, area, speed, data size and temperature; returns `source: {value, unit}` beside the result so the conversion keeps its trail (v1.10.1). |
+| `korean_lunar_solar` | Convert Korean lunar and solar dates both ways (1000–2050): `direction="solar_to_lunar"` or `"lunar_to_solar"`, `intercalary=True` for a leap month (a leap month that does not exist in that year is an error). Returns both dates, lunar year/month/day, `is_leap_month`, and `gapja` (e.g. 병오년 경자월 기사일). |
+| `unit_convert` | Convert length, mass, volume, area, speed, data size and temperature; returns `source: {value, unit}` beside the result so the conversion keeps its trail (v1.10.1). |
+| `world_holidays` | Public holidays for other countries by ISO 2-letter code (US, JP, DE…; ~500 territories via the `holidays` library): `weekday_only` skips weekends. Names are the library's (mostly English) and regional holidays may be partial. KR stays on `korean_holidays`. (v1.11.0) |
 | `csv_to_json` | Convert CSV/TSV text into a list of objects using the first row as headers. Delimiter auto-detects; duplicate or empty headers are renamed; optional `infer_types` for numbers/booleans. Up to 5,000 rows. |
 
 ## Hosted usage
@@ -76,7 +78,7 @@ Add the gateway as a remote MCP server (an API key from MCPize is required once 
 
 - **Free tier**: 300 calls/month
 - **Pro**: $9/month, 5,000 calls
-- **Pay per call (x402, USDC on Base)**: $0.01 `analyze_form_packed` / `read_text` / `analyze_form` / `amount_to_korean` / `check_business_number` / `format_phone_number` / `korean_text_stats` / `extract_choseong` / `split_jamo` / `join_jamo` / `korean_holidays` / `korean_business_day` / `korean_age` / `romanize_korean` / `fetch_url` / `pdf_to_text` / `check_domain` / `validate_email` / `convert_timezone` / `cron_next` / `korean_vat` / `korean_withholding_tax` / `hash_text` / `url_metadata` / `json_to_csv` / `csv_to_json` / `text_diff` / `unit_convert`, $0.02 `fill_form_packed` / `fill_fields` / `fill_cells`
+- **Pay per call (x402, USDC on Base)**: $0.01 `analyze_form_packed` / `read_text` / `analyze_form` / `amount_to_korean` / `check_business_number` / `format_phone_number` / `korean_text_stats` / `extract_choseong` / `split_jamo` / `join_jamo` / `korean_holidays` / `korean_business_day` / `korean_age` / `romanize_korean` / `fetch_url` / `pdf_to_text` / `check_domain` / `validate_email` / `convert_timezone` / `cron_next` / `korean_vat` / `korean_withholding_tax` / `hash_text` / `url_metadata` / `json_to_csv` / `csv_to_json` / `text_diff` / `unit_convert` / `world_holidays` / `korean_lunar_solar`, $0.02 `fill_form_packed` / `fill_fields` / `fill_cells`
 
 Typical flow: send the form to `analyze_form_packed` → fill fields and/or cells with `fill_form_packed` →
 the response contains `hwpx_base64` (the filled document) and a `report` with `verified` per field and per cell.
@@ -129,6 +131,16 @@ python test_client.py
 
 Set `HWPX_MCP_TRANSPORT=streamable-http` (or `PORT`) to serve the hosted mode locally.
 
+## Version notes (dated)
+
+**Latest change: 2026-12-21 (v1.12.0)** — `korean_lunar_solar(year, month, day, direction, intercalary)` added: Korean lunar ↔ solar conversion (1000–2050) with leap-month handling and gapja. Older entries stay whole below; nothing is struck out.
+
+- **v1.12.0 (2026-12-21)** — `korean_lunar_solar` added: solar→lunar and lunar→solar (korean-lunar-calendar library, years 1000–2050), `intercalary=True` for leap months (e.g. 2025 leap 6th month), gapja string, invalid dates and non-existent leap months return an error. Not a legal-holiday source.
+- **v1.11.1 (2026-12-21)** — every `notChecked` list gains one line: document rendering/layout (how the file looks when opened in Hangul) is not checked; values are verified only by re-reading the XML. Raised by Shiro's question (mapping data vs. keeping the rendered layout faithful).
+- **v1.11.0 (2026-12-21)** — `world_holidays(country, year, weekday_only)` added (ISO 2-letter country code, year, optional `weekday_only`); unknown code returns an error, year outside 1900–2100 rejected. Korean holidays remain `korean_holidays`.
+- **v1.10.0 (2026-12-21)** — `unit_convert(value, from_unit, to_unit)` added: length, mass, volume, area (평 included), speed, data size and temperature. This version returned `result` alone, with no `source` field; a bare converted number in an old response came from v1.10.0 or earlier.
+- **v1.10.1 (2026-12-21)** — `unit_convert` keeps the original value and unit beside the result as `source: {value, unit}` (e.g. 1 inch → 2.54 carries `"source": {"value": 1, "unit": "inch"}`), plus a `note` that nothing is replaced. Category mismatches (kg → L) still return an error, never a plausible number.
+
 ## Limits and notes
 
 - Works on `.hwpx` (OOXML) only — not the old binary `.hwp` format.
@@ -136,13 +148,14 @@ Set `HWPX_MCP_TRANSPORT=streamable-http` (or `PORT`) to serve the hosted mode lo
 - Nested tables (a table inside a table cell) are not listed or editable: the library's `tables.all` returns top-level tables only (checked 2026-12-20). A nested table inside a cell does not shift the indices of top-level tables.
 - Merged cells: a spanned `(row, col)` resolves to the same merged cell as its anchor, so writing either coordinate fills the merged cell; read-back then sees the value at every spanned coordinate and marks it verified. Merged-cell geometry itself is not checked, and writing two different values into the two coordinates of one merged cell overwrites the same cell (the later value wins).
 - `analyze_form_packed` / `fill_form_packed` take `.hwpx` as base64, which is about 4/3 of the file size. The server code sets no byte cap; the practical ceiling is the MCP client / gateway request body limit (not measured here). Premium-sized forms with images are the ones to watch.
+- The server checks that values were written by re-reading the XML; it does not render the document, so layout after filling (spacing, page breaks, how it looks in Hangul) is not verified. Open the result in Hancom Office before submitting.
 - The server checks that values were written; it does not validate whether the content is legally or factually correct.
 - Documents are processed in memory for each call and are not stored by the server.
 - `fetch_url` reads up to 5 MB with a 15 s timeout and refuses private, loopback, link-local and reserved IPs (also on redirects). `check_domain`/`validate_email` answer from public DoH resolvers only.
 - The `state_line` verification line is a plain trailing paragraph appended to the document body; it is not a page footer and is not protected from editing. Without `state_line="mark"` nothing is added to the document.
 - The server runs with a 32 MB HTTP request-body cap (`max_request_body_size=32 * 1024 * 1024`); MCPize's gateway limit, if lower, has not been measured. Base64 inflates a file by about 4/3, so a packed payload must stay well under that.
 - `state_line="clear"` also returns `cleared_held_by: "caller"` — the server keeps no copy of the removed line, only the caller's report holds it.
-- Responses carry a `notChecked` list naming what the tool did not inspect for that operation (nested tables, merged-cell geometry, table re-read by the same coordinate written, the record line being an ordinary paragraph), printed beside the verified result rather than left only in this README.
+- Responses carry a `notChecked` list naming what the tool did not inspect for that operation (nested tables, merged-cell geometry, table re-read by the same coordinate written, the record line being an ordinary paragraph, rendering/layout), printed beside the verified result rather than left only in this README.
 
 ## Files
 
