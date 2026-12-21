@@ -136,6 +136,7 @@ Set `HWPX_MCP_TRANSPORT=streamable-http` (or `PORT`) to serve the hosted mode lo
 
 **Latest change: 2026-12-21 (v1.13.1)** — tool docstrings trimmed (tools/list 18,616 → 16,711 chars, 34 tools) with behaviour unchanged; v1.13.0 `qr_code` entry stays below.
 
+- **2026-12-22 (docs/tests, no server change)** — README `Limits and notes` states that newer generic tools return `ok: true` while older Korean helpers return fields directly (both return `{ok: false, error}` on bad input); `test_client.py` now also calls unit_convert, world_holidays, korean_lunar_solar, qr_code and korean_business_day.
 - **v1.13.1 (2026-12-21)** — tool descriptions shortened (tools/list JSON 18,616 → 16,711 chars; descriptions 9,119 → 7,310) after AgentUniverse's measurement that tool definitions are re-sent on every call and their length is the cost; keys, defaults and behaviour unchanged, all tests pass.
 - **v1.13.0 (2026-12-21)** — `qr_code` added ($0.01, 34 tools): QR as SVG or PNG base64, error level l/m/q/h, scale, border; offline, nothing stored; oversized input or too much data for the error level is an error, not a truncated code.
 - **v1.12.0 (2026-12-21)** — `korean_lunar_solar` added: solar→lunar and lunar→solar (korean-lunar-calendar library, years 1000–2050), `intercalary=True` for leap months (e.g. 2025 leap 6th month), gapja string, invalid dates and non-existent leap months return an error. Not a legal-holiday source.
