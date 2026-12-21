@@ -108,7 +108,7 @@ What happens when something does not match:
 - There is no silent retry or auto-repair: what the server could not confirm is reported, not rewritten.
 - If two fields share the same name, `analyze_form*` lists them in `duplicate_fields` with a note, `fill_fields` fills every occurrence with the same value, and `verified` passes only when all of them read back that value (the report and `message` say so).
 - `fill_cells` (table cells) writes by `(table, row, col)`, re-opens the saved file and checks each cell's text against the sent value (`verified` per cell, `ok`, `failed`, `message`). It reads cell text only — merged-cell geometry or formatting is not checked.
-- By default the document itself carries no mark on a failed field/cell; failures live in the report beside the file. With `state_line="mark"` (available on `fill_fields`, `fill_cells` and `fill_form_packed`) the server appends a dated verification line at the end of the document body — e.g. `hwpx-form-filler 검증 기록: 2026-12-20 12:52 1차: 확인 필요 — 성명(필드 없음)`. A later pass replaces that line with the same history plus the new pass (`… · 2026-12-21 09:10 2차: 모든 값 확인`), and `state_line="clear"` removes it. `analyze_form*` returns the existing line as `state_line`. The line is a normal trailing paragraph (not a page footer) and any editor can change or delete it.
+- By default the document itself carries no mark on a failed field/cell; failures live in the report beside the file. With `state_line="mark"` (available on `fill_fields`, `fill_cells` and `fill_form_packed`) the server appends a dated verification line at the end of the document body — e.g. `hwpx-form-filler 검증 기록: 2026-12-20 12:52 1차: 확인 필요 — 성명(필드 없음)`. A later pass replaces that line with the same history plus the new pass (`… · 2026-12-21 09:10 2차: 모든 값 확인`), and `state_line="clear"` removes it and returns the removed line as `cleared` (empty string if there was none), so the report keeps a note of what was rested. Duplicate-name fields filled with one value are also written into the line (`이름×2(중복 이름 — 같은 값으로 채움)`). `analyze_form*` returns the existing line as `state_line`. The line is a normal trailing paragraph (not a page footer) and any editor can change or delete it.
 
 ## Local usage (stdio)
 
@@ -138,6 +138,7 @@ Set `HWPX_MCP_TRANSPORT=streamable-http` (or `PORT`) to serve the hosted mode lo
 - Documents are processed in memory for each call and are not stored by the server.
 - `fetch_url` reads up to 5 MB with a 15 s timeout and refuses private, loopback, link-local and reserved IPs (also on redirects). `check_domain`/`validate_email` answer from public DoH resolvers only.
 - The `state_line` verification line is a plain trailing paragraph appended to the document body; it is not a page footer and is not protected from editing. Without `state_line="mark"` nothing is added to the document.
+- Responses carry a `notChecked` list naming what the tool did not inspect for that operation (nested tables, merged-cell geometry, table re-read by the same coordinate written, the record line being an ordinary paragraph), printed beside the verified result rather than left only in this README.
 
 ## Files
 
