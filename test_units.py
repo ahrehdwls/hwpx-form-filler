@@ -79,6 +79,29 @@ def main():
     r = server.csv_to_json('{"a": 1}')
     check("csv_to_json rejects object-only JSON", "error" in r, r)
 
+
+    # text_diff: counts, similarity, pointer and notChecked
+    r = server.text_diff("a\nb\nc\n", "a\nB\nc\nd\n")
+    check("text_diff changed", r.get("changed") is True and r.get("added") == 2 and r.get("removed") == 1, r)
+    check("text_diff similarity", 0.5 < r.get("similarity", 0) < 0.7, r.get("similarity"))
+    check("text_diff pointer", r.get("removed_held_by") == "caller", r)
+    check("text_diff notChecked", isinstance(r.get("notChecked"), list) and len(r["notChecked"]) == 2, r.get("notChecked"))
+    same = server.text_diff("같은 줄", "같은 줄")
+    check("text_diff unchanged", same.get("changed") is False and same.get("unified_diff") == "", same)
+    too_long = server.text_diff("x" * 200001, "y")
+    check("text_diff length error", too_long.get("ok") is False and "error" in too_long, too_long)
+
+    # state_line helper: mark then clear returns the removed dated line
+    import shutil, tempfile, pathlib
+    tmp = pathlib.Path(tempfile.mkdtemp()) / "state_test.hwpx"
+    shutil.copy("/workspace/work/mcp-hwp/samples/form_test.hwpx", tmp)
+    line, cleared0 = server._apply_state_line(tmp, "mark", [])
+    check("state_line mark", "1차: 모든 값 확인" in line and cleared0 == "", line)
+    cleared, old = server._apply_state_line(tmp, "clear", [])
+    check("state_line clear returns old", cleared == "" and old == line, (cleared, old))
+    none_line, none_old = server._apply_state_line(tmp, "none", [])
+    check("state_line none", none_line == "" and none_old == "", (none_line, none_old))
+
     print("test_units: all checks passed")
 
 
