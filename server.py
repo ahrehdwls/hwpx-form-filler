@@ -317,16 +317,9 @@ def analyze_form(file_path: str) -> dict[str, Any]:
 @server.tool()
 def fill_fields(file_path: str, values: dict[str, str], output_path: str | None = None,
                 state_line: str = "none") -> dict[str, Any]:
-    """누름틀(필드)에 이름→값으로 채운다. 원본은 그대로 두고 새 파일을 만든다.
-
-    Args:
-        file_path: 빈 양식 파일(.hwpx)
-        values: {"필드이름": "값"} — analyze_form의 fields[].name을 키로
-        output_path: 저장 경로(생략 시 '<이름>_filled.hwpx')
-        state_line: "none"(기본, 그대로 둠) | "mark"(문서 끝에 날짜·회차가 있는 검증 기록 줄을 남기거나 이력에 이어 갱신) | "clear"(남아 있는 기록 줄을 지움)
-    Returns:
-        output, ok, filled, notFound, verified, failed, duplicateFields, message, (state_line을 쓰면 state_line)
-    """
+    """누름틀(필드)에 이름→값으로 채워 새 .hwpx 파일을 만든다.
+    Args: file_path(.hwpx), values {"필드이름": "값"}, output_path(생략 시 '<이름>_filled.hwpx'), state_line "none"|"mark"|"clear"(문서 끝 검증 기록 줄).
+    Returns: output, ok, filled, notFound, verified, failed, duplicateFields, message, (state_line)."""
     src = _require_file(file_path)
     out = Path(output_path).expanduser() if output_path else _default_output(src, "_filled")
     return _fill_fields(src, values, out, state_line)
@@ -335,16 +328,9 @@ def fill_fields(file_path: str, values: dict[str, str], output_path: str | None 
 @server.tool()
 def fill_cells(file_path: str, edits: list[dict[str, Any]], output_path: str | None = None,
                state_line: str = "none") -> dict[str, Any]:
-    """표의 칸에 값을 쓰고, 저장한 파일을 다시 읽어 각 칸에 값이 들어갔는지 확인한다. 좌표는 analyze_form 기준(0부터).
-
-    Args:
-        file_path: 양식 파일
-        edits: [{"table": 0, "row": 1, "col": 1, "value": "값"}, ...]
-        output_path: 저장 경로(생략 시 '<이름>_filled.hwpx')
-        state_line: "none"(기본) | "mark"(문서 끝 검증 기록 줄 남기기·갱신) | "clear"(기록 줄 지우기)
-    Returns:
-        output, ok, edits, verified: [{table, row, col, ok}], failed: [{table, row, col, expected, read}], message, (state_line을 쓰면 state_line)
-    """
+    """표 칸에 값을 쓰고 다시 읽어 확인한다. 좌표는 analyze_form 기준(0부터).
+    Args: file_path(.hwpx), edits [{"table":0,"row":1,"col":1,"value":"값"}], output_path, state_line "none"|"mark"|"clear".
+    Returns: output, ok, edits, verified [{table,row,col,ok}], failed [{...,expected,read}], message, (state_line)."""
     src = _require_file(file_path)
     final = Path(output_path).expanduser() if output_path else _default_output(src, "_filled")
     return _fill_cells(src, edits, final, state_line)
@@ -385,18 +371,9 @@ def fill_form_packed(
     include_text: bool = False,
     state_line: str = "none",
 ) -> dict[str, Any]:
-    """hwpx(base64)를 받아 누름틀과 표 칸을 채워 hwpx(base64)로 돌려준다. (호스팅용)
-
-    Args:
-        hwpx_base64: 빈 양식 파일 내용
-        fields: {"필드이름": "값"} — 누름틀에 넣을 값
-        cells: [{"table":0,"row":1,"col":1,"value":"값"}] — 표 칸에 넣을 값
-        include_text: true면 채운 문서의 본문 텍스트도 같이 돌려줌
-        state_line: "none"(기본) | "mark"(문서 끝에 날짜·회차가 있는 검증 기록 줄을 남기거나 앞 회차 이력에 이어 갱신) | "clear"(기록 줄을 지움)
-    Returns:
-        hwpx_base64, report: {fields: {ok, verified, failed, message}, cells: {ok, verified, failed, message}},
-        ok(모든 필드·칸이 재읽기 통과), message(실패 시), (state_line을 쓰면 state_line)
-    """
+    """hwpx(base64)에 누름틀·표 칸 값을 채워 hwpx(base64)로 돌려준다(호스팅용).
+    Args: hwpx_base64, fields {"이름":"값"}, cells [{"table":0,"row":1,"col":1,"value":"값"}], include_text(본문 텍스트도), state_line "none"|"mark"|"clear".
+    Returns: hwpx_base64, report {fields, cells}(각각 ok, verified, failed, message), ok, message, (state_line)."""
     if not fields and not cells:
         return {"error": "fields 또는 cells 중 하나는 있어야 합니다"}
     try:
@@ -786,20 +763,9 @@ def world_holidays(country: str, year: int, weekday_only: bool = False) -> dict[
 
 @server.tool()
 def korean_lunar_solar(year: int, month: int, day: int, direction: str = "solar_to_lunar", intercalary: bool = False) -> dict[str, Any]:
-    """한국 음력과 양력 날짜를 서로 바꾼다(한국천문연구원 음양력 계산 방식의 라이브러리, 1000~2050년).
-
-    예: 2026-12-21 양력 → 음력 2026-11-13, 병오년 경자월 기사일.
-    음력 윤달은 intercalary=True로 지정한다(2025년 윤6월 등).
-
-    Args:
-        year, month, day: 바꿀 날짜 (양력 또는 음력)
-        direction: "solar_to_lunar"(양력→음력) 또는 "lunar_to_solar"(음력→양력)
-        intercalary: lunar_to_solar에서만, 윤달 여부. 없는 윤달이면 오류를 돌려준다.
-
-    Returns:
-        ok, direction, solar (YYYY-MM-DD), lunar (YYYY-MM-DD), lunar_year, lunar_month, lunar_day,
-        is_leap_month, gapja (예: "병오년 경자월 기사일"), note
-    """
+    """한국 음력↔양력 변환(1000~2050년, 예: 2026-12-21 ↔ 음력 2026-11-13 병오년 경자월 기사일).
+    Args: year, month, day, direction "solar_to_lunar"|"lunar_to_solar", intercalary(윤달, lunar_to_solar에서만; 없는 윤달은 오류).
+    Returns: ok, direction, solar, lunar, lunar_year, lunar_month, lunar_day, is_leap_month, gapja, note"""
     from korean_lunar_calendar import KoreanLunarCalendar
 
     if isinstance(year, bool) or isinstance(month, bool) or isinstance(day, bool):
@@ -847,19 +813,9 @@ def korean_lunar_solar(year: int, month: int, day: int, direction: str = "solar_
 
 @server.tool()
 def qr_code(text: str, error: str = "m", scale: int = 4, border: int = 2, format: str = "svg") -> dict[str, Any]:
-    """텍스트·URL을 QR 코드로 만든다(segno, 인터넷 접속 없음).
-
-    Args:
-        text: 넣을 내용 (최대 약 2,900바이트 — error에 따라 더 짧아짐)
-        error: 복원 수준 "l" | "m"(기본) | "q" | "h" — 높을수록 더 크고 손상에 강함
-        scale: 칸 크기(픽셀, 1~20). SVG의 한 칸 폭·PNG 픽셀 배율
-        border: 사방 여백(칸 수, 0~10, 기본 2)
-        format: "svg"(기본) 또는 "png"
-
-    Returns:
-        ok, format, version (QR 버전 1~40), error, modules (가로 칸 수), size (SVG의 viewBox 크기 또는 PNG 픽셀 크기),
-        svg(문자열) 또는 png_base64, note
-    """
+    """텍스트·URL을 QR 코드로 만든다(오프라인 segno).
+    Args: text(최대 약 2,900바이트, error에 따라 더 짧음), error "l"|"m"|"q"|"h", scale 1~20, border 0~10, format "svg"|"png".
+    Returns: ok, format, version, error, modules, size, svg 또는 png_base64, note"""
     import segno
 
     if not isinstance(text, str) or not text.strip():
@@ -898,19 +854,9 @@ def qr_code(text: str, error: str = "m", scale: int = 4, border: int = 2, format
 
 @server.tool()
 def korean_business_day(date: str, offset_days: int = 0) -> dict[str, Any]:
-    """날짜가 한국 영업일(평일이고 공휴일이 아님)인지 알려 주고, offset_days만큼 영업일을 더한 날짜를 계산한다.
-
-    예: date="2026-12-24", offset_days=1 → 12월 25일(크리스마스)을 건너뛰고 2026-12-28.
-    offset_days가 음수면 거꾸로 영업일을 센다.
-
-    Args:
-        date: 기준 날짜 (YYYY-MM-DD)
-        offset_days: 더할 영업일 수 (0이면 그 날이 영업일인지만 확인)
-
-    Returns:
-        date, weekday, is_business_day, holiday (공휴일 이름 또는 null),
-        result_date (offset_days가 0이 아니면 계산된 날짜), skipped (건너뛴 비영업일 목록)
-    """
+    """한국 영업일(평일·비공휴일) 여부와 offset_days만큼 더한 영업일(음수면 거꾸로).
+    Args: date(YYYY-MM-DD), offset_days(0이면 확인만).
+    Returns: date, weekday, is_business_day, holiday, result_date, skipped"""
     d0 = _parse_date(date)
     if isinstance(offset_days, bool) or not isinstance(offset_days, int):
         raise ValueError("offset_days는 정수여야 합니다")
@@ -955,16 +901,9 @@ def korean_business_day(date: str, offset_days: int = 0) -> dict[str, Any]:
 
 @server.tool()
 def korean_age(birth_date: str, reference_date: str | None = None) -> dict[str, Any]:
-    """생년월일로 만 나이·연 나이·세는나이와 다음 생일까지 남은 날을 계산한다.
-
-    Args:
-        birth_date: 생년월일 (YYYY-MM-DD)
-        reference_date: 기준 날짜 (YYYY-MM-DD, 생략하면 오늘)
-
-    Returns:
-        international_age (만 나이), year_age (연 나이), korean_age (세는나이), korean_label (예: "만 36세"),
-        next_birthday, days_to_next_birthday, birthday_this_year_passed
-    """
+    """생년월일로 만 나이·연 나이·세는나이·다음 생일까지 남은 날을 계산한다.
+    Args: birth_date, reference_date(YYYY-MM-DD, 생략 시 오늘).
+    Returns: international_age, year_age, korean_age, korean_label, next_birthday, days_to_next_birthday, birthday_this_year_passed"""
     try:
         b = _dt.date.fromisoformat(birth_date.strip())
         r = _dt.date.fromisoformat(reference_date.strip()) if reference_date else _dt.date.today()
@@ -1279,15 +1218,9 @@ def validate_email(email: str) -> dict[str, Any]:
 
 @server.tool()
 def convert_timezone(datetime_text: str = "", from_tz: str = "UTC", to_tz: str = "Asia/Seoul") -> dict[str, Any]:
-    """날짜·시간을 한 시간대에서 다른 시간대로 바꾼다(회의 시간·마감 시각 변환).
-
-    Args:
-        datetime_text: ISO 형식("2026-12-20T09:00", 오프셋이 있으면 그 기준) 또는 유닉스 타임스탬프. 비우면 지금
-        from_tz: datetime_text에 오프셋이 없을 때 해석할 시간대(예: "America/New_York")
-        to_tz: 바꿀 시간대 IANA 이름(예: "Asia/Seoul", "UTC")
-    Returns:
-        ok, iso, local("2026-12-20 18:00 Sunday"), weekday, timezone, utc_offset, timestamp, note
-    """
+    """날짜·시간을 시간대 사이에서 바꾼다.
+    Args: datetime_text(ISO 형식 또는 유닉스 타임스탬프, 비우면 지금), from_tz(오프셋 없을 때 해석할 IANA 이름), to_tz(바꿀 IANA 이름).
+    Returns: ok, iso, local, weekday, timezone, utc_offset, timestamp, note"""
     try:
         tz_to = ZoneInfo(to_tz)
     except Exception:
@@ -1321,16 +1254,9 @@ def convert_timezone(datetime_text: str = "", from_tz: str = "UTC", to_tz: str =
 
 @server.tool()
 def cron_next(cron_expression: str, count: int = 5, timezone: str = "UTC", start: str | None = None) -> dict[str, Any]:
-    """크론 식(5칸: 분 시 일 월 요일)이 앞으로 언제 실행되는지 계산한다 — 스케줄 검증용.
-
-    Args:
-        cron_expression: 예 "0 9 * * 1-5" (평일 09:00)
-        count: 몇 번까지(기본 5, 최대 20)
-        timezone: 기준 시간대 IANA 이름(기본 UTC)
-        start: 계산 시작 시각 ISO(생략 시 지금)
-    Returns:
-        ok, timezone, next_run: [{iso, local, weekday}]
-    """
+    """크론 식(5칸: 분 시 일 월 요일)이 앞으로 실행될 시각을 계산한다.
+    Args: cron_expression("0 9 * * 1-5"), count(기본 5, 최대 20), timezone(IANA, 기본 UTC), start(ISO, 생략 시 지금).
+    Returns: ok, timezone, next_run [{iso, local, weekday}]"""
     try:
         from croniter import croniter
     except Exception as e:
@@ -1656,15 +1582,9 @@ def _infer_scalar(v: str) -> Any:
 
 @server.tool()
 def csv_to_json(csv_text: str, delimiter: str = "", infer_types: bool = False) -> dict[str, Any]:
-    """CSV/TSV 표를 JSON 객체 목록으로 바꾼다. 첫 줄을 열 이름으로 쓴다.
-
-    Args:
-        csv_text: CSV 문자열
-        delimiter: 필드 구분자(빈 값이면 자동 감지 — 쉼표·세미콜론·탭·파이프)
-        infer_types: true면 숫자·true/false·빈 값을 형 변환한다(기본 false, 모두 문자열)
-    Returns:
-        ok, delimiter, columns, row_count, rows ([{열: 값}]), truncated, note
-    """
+    """CSV/TSV를 JSON 객체 목록으로(첫 줄이 열 이름).
+    Args: csv_text, delimiter(빈 값이면 자동 감지), infer_types(숫자·true/false 변환, 기본 false).
+    Returns: ok, delimiter, columns, row_count, rows, truncated, note"""
     text = csv_text.lstrip("\ufeff")
     if not text.strip():
         return {"ok": False, "error": "CSV 내용이 비어 있습니다."}
