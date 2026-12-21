@@ -153,6 +153,10 @@ def main():
     check("qr_code bad error", server.qr_code("x", "z").get("ok") is False, "error level")
     check("qr_code bad format", server.qr_code("x", "m", 4, 2, "gif").get("ok") is False, "format")
     check("qr_code too long", server.qr_code("a" * 3000).get("ok") is False, "long")
+    over = server.qr_code("a" * 2400, "m")
+    check("qr_code overflow count", over.get("ok") is False and over.get("overflow_bytes") == 69 and over.get("max_bytes") == 2331, over.get("error"))
+    overq = server.qr_code("가" * 600, "q")
+    check("qr_code overflow q", overq.get("overflow_bytes") == 137 and overq.get("error_level") == "q", overq.get("overflow_bytes"))
 
     print("test_units: all checks passed")
 
