@@ -85,7 +85,24 @@ def _state_line_text(doc) -> str:
     return ""
 
 
-def _apply_state_line(path: Path, mode: str, issues: list[str]) -> str:
+_NOT_CHECKED_FIELDS = [
+    "중첩 표(표 안의 표)는 분석·편집 대상이 아닙니다",
+    "병합된 표 칸의 병합 기하는 검사하지 않습니다",
+    "검증 기록 줄은 본문 끝 일반 문단이라 편집기가 지울 수 있습니다",
+]
+_NOT_CHECKED_CELLS = [
+    "중첩 표(표 안의 표)는 분석·편집 대상이 아닙니다",
+    "병합된 표 칸의 병합 기하는 검사하지 않습니다",
+    "표 칸 재읽기는 쓴 좌표를 그대로 다시 읽는 방식이라 표가 밀렸는지는 감지하지 못합니다",
+    "검증 기록 줄은 본문 끝 일반 문단이라 편집기가 지울 수 있습니다",
+]
+_NOT_CHECKED_ANALYZE = [
+    "중첩 표(표 안의 표)는 목록에 나오지 않습니다",
+    "병합된 표 칸의 병합 기하는 알려 주지 않습니다",
+]
+
+
+def _apply_state_line(path: Path, mode: str, issues: list[str]) -> tuple[str, str]:
     """문서 끝에 검증 기록 줄을 남기거나(mark) 갱신하고, 지우거나(clear) 한다.
 
     기존 기록 줄이 있으면 지우고 이력에 이번 회차를 이어 붙인 새 줄로 바꾼다.
@@ -94,7 +111,7 @@ def _apply_state_line(path: Path, mode: str, issues: list[str]) -> str:
     if mode not in ("none", "mark", "clear"):
         raise ValueError("state_line은 'none', 'mark', 'clear' 중 하나여야 합니다")
     if mode == "none":
-        return ""
+        return "", ""
     with HwpxDocument.open(str(path)) as doc:
         old = _state_line_text(doc)
         removed = False
@@ -106,7 +123,7 @@ def _apply_state_line(path: Path, mode: str, issues: list[str]) -> str:
         if mode == "clear":
             if removed:
                 doc.save(str(path))
-            return ""
+            return "", old
         segments = [s for s in old.split(" · ") if s.strip()]
         n = len(segments) + 1
         stamp = _dt.datetime.now(_KST).strftime("%Y-%m-%d %H:%M")
@@ -118,7 +135,7 @@ def _apply_state_line(path: Path, mode: str, issues: list[str]) -> str:
         line = _STATE_PREFIX + (old + " · " if old else "") + f"{stamp} {n}차: {status}"
         doc.add_paragraph(line)
         doc.save(str(path))
-        return line[len(_STATE_PREFIX):]
+        return line[len(_STATE_PREFIX):], ""
 
 
 def _analyze(src: Path) -> dict[str, Any]:
@@ -172,6 +189,7 @@ def _analyze(src: Path) -> dict[str, Any]:
     return {"fields": fields, "tables": out_tables, "blank_cells": blank_cells,
             "duplicate_fields": duplicates,
             "state_line": state_line,
+            "notChecked": list(_NOT_CHECKED_ANALYZE),
             "note": ("같은 이름의 누름틀이 여러 개 있습니다: " + ", ".join(f"{d['name']}×{d['count']}" for d in duplicates)
                      + ". fill_fields는 그 이름의 누름틀을 모두 같은 값으로 채웁니다.") if duplicates else ""}
 
@@ -208,7 +226,8 @@ def _fill_fields(src: Path, values: dict[str, str], out: Path, state_line: str =
             f"{d['name']}×{d['count']}" for d in duplicates
         )
     issues = [f"{k}(값 불일치)" for k in failed] + [f"{k}(필드 없음)" for k in not_found]
-    line = _apply_state_line(out, state_line, issues)
+    issues += [f"{d['name']}×{d['count']}(중복 이름 — 같은 값으로 채움)" for d in duplicates]
+    line, cleared = _apply_state_line(out, state_line, issues)
     result = {
         "output": str(out),
         "ok": not failed,
@@ -218,9 +237,12 @@ def _fill_fields(src: Path, values: dict[str, str], out: Path, state_line: str =
         "failed": failed,
         "duplicateFields": duplicates,
         "message": msg,
+        "notChecked": list(_NOT_CHECKED_FIELDS),
     }
     if state_line != "none":
         result["state_line"] = line
+    if state_line == "clear":
+        result["cleared"] = cleared
     return result
 
 
@@ -253,11 +275,14 @@ def _fill_cells(src: Path, edits: list[dict[str, Any]], final: Path, state_line:
            "다시 읽어 보니 다음 표 칸의 값이 들어가지 않았습니다: " + ", ".join(
                f"표 {f['table']} ({f['row']},{f['col']})" for f in failed))
     issues = [f"표 {f['table']} ({f['row']},{f['col']})(값 불일치)" for f in failed]
-    line = _apply_state_line(final, state_line, issues)
+    line, cleared = _apply_state_line(final, state_line, issues)
     result = {"output": str(final), "ok": not failed, "edits": edits,
-              "verified": verified, "failed": failed, "message": msg}
+              "verified": verified, "failed": failed, "message": msg,
+              "notChecked": list(_NOT_CHECKED_CELLS)}
     if state_line != "none":
         result["state_line"] = line
+    if state_line == "clear":
+        result["cleared"] = cleared
     return result
 
 
@@ -392,15 +417,23 @@ def fill_form_packed(
             if "fields" in report:
                 issues += [f"{k}(값 불일치)" for k in report["fields"].get("failed", [])]
                 issues += [f"{k}(필드 없음)" for k in report["fields"].get("notFound", [])]
+                issues += [f"{d['name']}×{d['count']}(중복 이름 — 같은 값으로 채움)" for d in report["fields"].get("duplicateFields", [])]
             if "cells" in report:
                 issues += [f"표 {f['table']} ({f['row']},{f['col']})(값 불일치)" for f in report["cells"].get("failed", [])]
-            line = _apply_state_line(cur, state_line, issues)
+            line, cleared = _apply_state_line(cur, state_line, issues)
             out = base64.b64encode(cur.read_bytes()).decode("ascii")
-            result: dict[str, Any] = {"hwpx_base64": out, "report": report, "ok": ok_all}
+            nc = list(_NOT_CHECKED_FIELDS)
+            for extra in _NOT_CHECKED_CELLS:
+                if extra not in nc:
+                    nc.append(extra)
+            result: dict[str, Any] = {"hwpx_base64": out, "report": report, "ok": ok_all,
+                                      "notChecked": nc}
             if msgs:
                 result["message"] = " ".join(msgs)
             if state_line != "none":
                 result["state_line"] = line
+            if state_line == "clear":
+                result["cleared"] = cleared
             if include_text:
                 result["text"] = _read_text(cur)["text"]
             return result
