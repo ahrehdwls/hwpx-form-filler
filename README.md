@@ -131,6 +131,8 @@ Set `HWPX_MCP_TRANSPORT=streamable-http` (or `PORT`) to serve the hosted mode lo
 
 ## Version notes (dated)
 
+**Latest change: 2026-12-21 (v1.10.1)** — `unit_convert` keeps `source: {value, unit}` beside the result. Older entries stay whole below; nothing is struck out.
+
 - **v1.10.0 (2026-12-21)** — `unit_convert(value, from_unit, to_unit)` added: length, mass, volume, area (평 included), speed, data size and temperature. This version returned `result` alone, with no `source` field; a bare converted number in an old response came from v1.10.0 or earlier.
 - **v1.10.1 (2026-12-21)** — `unit_convert` keeps the original value and unit beside the result as `source: {value, unit}` (e.g. 1 inch → 2.54 carries `"source": {"value": 1, "unit": "inch"}`), plus a `note` that nothing is replaced. Category mismatches (kg → L) still return an error, never a plausible number.
 - **v1.10.1 (2026-12-21)** — `unit_convert` also returns `source` and a `note`; the earlier v1.10.0 response shape (no `source`) is documented above and kept here, dated, so a reader holding an old bare result can tell which version answered.
