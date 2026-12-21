@@ -58,7 +58,7 @@ Each is $0.01 per call via x402.
 | `hash_text` | SHA-256/SHA-1/MD5 (or any hashlib algorithm, e.g. sha512) hex and base64 digests of UTF-8 text. |
  Holiday dates come from the `holidays` package; temporary holidays declared ad hoc by the government may not be included.
 
-## Web metadata, data conversion, unit, holiday & calendar tools (v1.8.0–v1.12.0)
+## Web metadata, data conversion, unit, holiday & calendar tools (v1.8.0–v1.13.0)
 
 Each is $0.01 per call via x402.
 
@@ -70,6 +70,7 @@ Each is $0.01 per call via x402.
 | `korean_lunar_solar` | Convert Korean lunar and solar dates both ways (1000–2050): `direction="solar_to_lunar"` or `"lunar_to_solar"`, `intercalary=True` for a leap month (a leap month that does not exist in that year is an error). Returns both dates, lunar year/month/day, `is_leap_month`, and `gapja` (e.g. 병오년 경자월 기사일). |
 | `unit_convert` | Convert length, mass, volume, area, speed, data size and temperature; returns `source: {value, unit}` beside the result so the conversion keeps its trail (v1.10.1). |
 | `world_holidays` | Public holidays for other countries by ISO 2-letter code (US, JP, DE…; ~500 territories via the `holidays` library): `weekday_only` skips weekends. Names are the library's (mostly English) and regional holidays may be partial. KR stays on `korean_holidays`. (v1.11.0) |
+| `qr_code` | Turn text or a URL into a QR code (segno, offline): `error` level `l/m/q/h`, `scale` 1–20, `border` 0–10, `format` `svg` (default, standalone SVG with xmlns) or `png` (`png_base64`). Returns `version`, `modules`, `size`; text over ~2,900 bytes or too long for the chosen error level returns an error. Made codes are not stored. (v1.13.0) |
 | `csv_to_json` | Convert CSV/TSV text into a list of objects using the first row as headers. Delimiter auto-detects; duplicate or empty headers are renamed; optional `infer_types` for numbers/booleans. Up to 5,000 rows. |
 
 ## Hosted usage
@@ -78,7 +79,7 @@ Add the gateway as a remote MCP server (an API key from MCPize is required once 
 
 - **Free tier**: 300 calls/month
 - **Pro**: $9/month, 5,000 calls
-- **Pay per call (x402, USDC on Base)**: $0.01 `analyze_form_packed` / `read_text` / `analyze_form` / `amount_to_korean` / `check_business_number` / `format_phone_number` / `korean_text_stats` / `extract_choseong` / `split_jamo` / `join_jamo` / `korean_holidays` / `korean_business_day` / `korean_age` / `romanize_korean` / `fetch_url` / `pdf_to_text` / `check_domain` / `validate_email` / `convert_timezone` / `cron_next` / `korean_vat` / `korean_withholding_tax` / `hash_text` / `url_metadata` / `json_to_csv` / `csv_to_json` / `text_diff` / `unit_convert` / `world_holidays` / `korean_lunar_solar`, $0.02 `fill_form_packed` / `fill_fields` / `fill_cells`
+- **Pay per call (x402, USDC on Base)**: $0.01 `analyze_form_packed` / `read_text` / `analyze_form` / `amount_to_korean` / `check_business_number` / `format_phone_number` / `korean_text_stats` / `extract_choseong` / `split_jamo` / `join_jamo` / `korean_holidays` / `korean_business_day` / `korean_age` / `romanize_korean` / `fetch_url` / `pdf_to_text` / `check_domain` / `validate_email` / `convert_timezone` / `cron_next` / `korean_vat` / `korean_withholding_tax` / `hash_text` / `url_metadata` / `json_to_csv` / `csv_to_json` / `text_diff` / `unit_convert` / `world_holidays` / `korean_lunar_solar` / `qr_code`, $0.02 `fill_form_packed` / `fill_fields` / `fill_cells`
 
 Typical flow: send the form to `analyze_form_packed` → fill fields and/or cells with `fill_form_packed` →
 the response contains `hwpx_base64` (the filled document) and a `report` with `verified` per field and per cell.
@@ -133,8 +134,9 @@ Set `HWPX_MCP_TRANSPORT=streamable-http` (or `PORT`) to serve the hosted mode lo
 
 ## Version notes (dated)
 
-**Latest change: 2026-12-21 (v1.12.0)** — `korean_lunar_solar(year, month, day, direction, intercalary)` added: Korean lunar ↔ solar conversion (1000–2050) with leap-month handling and gapja. Older entries stay whole below; nothing is struck out.
+**Latest change: 2026-12-21 (v1.13.0)** — `qr_code(text, error, scale, border, format)` added: text or URL → QR code as standalone SVG or PNG base64, offline (segno), $0.01. Older entries stay whole below; nothing is struck out.
 
+- **v1.13.0 (2026-12-21)** — `qr_code` added ($0.01, 34 tools): QR as SVG or PNG base64, error level l/m/q/h, scale, border; offline, nothing stored; oversized input or too much data for the error level is an error, not a truncated code.
 - **v1.12.0 (2026-12-21)** — `korean_lunar_solar` added: solar→lunar and lunar→solar (korean-lunar-calendar library, years 1000–2050), `intercalary=True` for leap months (e.g. 2025 leap 6th month), gapja string, invalid dates and non-existent leap months return an error. Not a legal-holiday source.
 - **v1.11.1 (2026-12-21)** — every `notChecked` list gains one line: document rendering/layout (how the file looks when opened in Hangul) is not checked; values are verified only by re-reading the XML. Raised by Shiro's question (mapping data vs. keeping the rendered layout faithful).
 - **v1.11.0 (2026-12-21)** — `world_holidays(country, year, weekday_only)` added (ISO 2-letter country code, year, optional `weekday_only`); unknown code returns an error, year outside 1900–2100 rejected. Korean holidays remain `korean_holidays`.
