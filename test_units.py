@@ -50,6 +50,26 @@ def main():
     r = server.romanize_korean("한글")
     check("romanize", "hangeul" in str(r).lower(), r)
 
+    # Lunar <-> solar
+    r = server.korean_lunar_solar(2026, 12, 21)
+    check("lunar 2026-12-21 -> 11-13", r.get("ok") and r.get("lunar") == "2026-11-13" and r.get("is_leap_month") is False, r)
+    r = server.korean_lunar_solar(2026, 11, 13, "lunar_to_solar")
+    check("solar back 2026-12-21", r.get("ok") and r.get("solar") == "2026-12-21" and r.get("gapja"), r)
+    r = server.korean_lunar_solar(2025, 6, 1, "lunar_to_solar", True)
+    check("leap month 2025-06 -> 2025-07-25", r.get("ok") and r.get("solar") == "2025-07-25" and r.get("is_leap_month") is True, r)
+    r = server.korean_lunar_solar(2026, 11, 13, "lunar_to_solar", True)
+    check("no leap month 2026 rejected", r.get("ok") is False and "error" in r, r)
+    r = server.korean_lunar_solar(2026, 2, 30)
+    check("bad solar date rejected", r.get("ok") is False, r)
+    r = server.korean_lunar_solar(900, 1, 1)
+    check("year range rejected", r.get("ok") is False, r)
+    r = server.korean_lunar_solar(2026, 12, 21, "sideways")
+    check("bad direction rejected", r.get("ok") is False, r)
+    r = server.world_holidays("JP", 2026, True)
+    check("world_holidays JP weekday", r.get("ok") is not False and r.get("count", 0) > 10, r)
+    r = server.world_holidays("XX", 2026)
+    check("world_holidays bad code", r.get("ok") is False, r)
+
     # Timezone / cron
     r = server.convert_timezone("2026-01-01 00:00", "UTC", "Asia/Seoul")
     check("convert_timezone", "09:00" in str(r), r)
