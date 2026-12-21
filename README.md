@@ -146,6 +146,7 @@ Set `HWPX_MCP_TRANSPORT=streamable-http` (or `PORT`) to serve the hosted mode lo
 
 ## Limits and notes
 
+- Response shape differs by family: newer generic tools (validate_email, hash_text, korean_vat, fetch_url, unit_convert, text_diff, qr_code, korean_lunar_solar, …) return `ok: true` on success and `{ok: false, error}` on bad input. The older Korean helpers (amount_to_korean, check_business_number, format_phone_number, korean_holidays, world_holidays, korean_age, romanize_korean, …) return their fields directly with no `ok` key on success; bad input still returns `{ok: false, error}`.
 - Works on `.hwpx` (OOXML) only — not the old binary `.hwp` format.
 - Table cell edits address cells by `(row, col)` from `analyze_form`'s output (0-based), on top-level tables only.
 - Nested tables (a table inside a table cell) are not listed or editable: the library's `tables.all` returns top-level tables only (checked 2026-12-20). A nested table inside a cell does not shift the indices of top-level tables.
