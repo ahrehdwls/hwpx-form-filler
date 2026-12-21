@@ -102,6 +102,18 @@ def main():
     none_line, none_old = server._apply_state_line(tmp, "none", [])
     check("state_line none", none_line == "" and none_old == "", (none_line, none_old))
 
+    # unit_convert
+    u = server.unit_convert(10, "km", "mi")
+    check("unit_convert length", u.get("ok") and abs(u["result"] - 6.2137) < 0.001, u)
+    u = server.unit_convert(100, "C", "F")
+    check("unit_convert temp", u.get("ok") and u["result"] == 212.0, u)
+    u = server.unit_convert(1, "평", "m2")
+    check("unit_convert pyeong", u.get("ok") and abs(u["result"] - 3.305785) < 1e-6, u)
+    u = server.unit_convert(1, "kg", "L")
+    check("unit_convert mismatch", u.get("ok") is False and "error" in u, u)
+    u = server.unit_convert("abc", "m", "km")
+    check("unit_convert bad value", u.get("ok") is False, u)
+
     print("test_units: all checks passed")
 
 
