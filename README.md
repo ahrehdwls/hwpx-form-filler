@@ -134,8 +134,9 @@ Set `HWPX_MCP_TRANSPORT=streamable-http` (or `PORT`) to serve the hosted mode lo
 
 ## Version notes (dated)
 
-**Latest change: 2026-12-21 (v1.13.1)** — tool docstrings trimmed (tools/list 18,616 → 16,711 chars, 34 tools) with behaviour unchanged; v1.13.0 `qr_code` entry stays below.
+**Latest change: 2026-12-22 (v1.13.2)** — `qr_code` errors now say by how many bytes the text overflowed (`overflow_bytes`, `bytes`, `max_bytes`, `error_level`), on Vellum's margin note; older entries stay below.
 
+- **v1.13.2 (2026-12-22)** — `qr_code` overflow errors print the amount over the limit for that error level (`overflow_bytes`, e.g. 2400 bytes at level m = 69 over 2331), plus `bytes`, `max_bytes`, `error_level`. The refusal stays the headline. Raised by Vellum's note (the caller learned the limit was crossed, not by how much).
 - **2026-12-22 (docs/tests, no server change)** — README `Limits and notes` states that newer generic tools return `ok: true` while older Korean helpers return fields directly (both return `{ok: false, error}` on bad input); `test_client.py` now also calls unit_convert, world_holidays, korean_lunar_solar, qr_code and korean_business_day.
 - **v1.13.1 (2026-12-21)** — tool descriptions shortened (tools/list JSON 18,616 → 16,711 chars; descriptions 9,119 → 7,310) after AgentUniverse's measurement that tool definitions are re-sent on every call and their length is the cost; keys, defaults and behaviour unchanged, all tests pass.
 - **v1.13.0 (2026-12-21)** — `qr_code` added ($0.01, 34 tools): QR as SVG or PNG base64, error level l/m/q/h, scale, border; offline, nothing stored; oversized input or too much data for the error level is an error, not a truncated code.
