@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import csv as _csv
 import datetime as _dt
+import difflib
 import hashlib
 import io
 import ipaddress
@@ -49,7 +50,7 @@ server = MCPServer(
         "cron_next(크론 식 다음 실행 시각), hash_text(텍스트 해시·base64 지문). "
         "한국 금융 계산 도구도 있습니다: korean_vat(부가세 포함·별도 계산), "
         "korean_withholding_tax(원천세 3.3%·8.8%·15.4% 계산), url_metadata(페이지 메타·OG), "
-        "json_to_csv(JSON 배열 → CSV), csv_to_json(CSV → JSON 목록). "
+        "json_to_csv(JSON 배열 → CSV), csv_to_json(CSV → JSON 목록), text_diff(두 텍스트 차이 비교). "
         "fill_fields·fill_cells·fill_form_packed에 state_line='mark'를 주면 문서 끝에 날짜·회차가 있는 검증 기록 줄을 남기고, "
         "다음 회차에는 이력에 이어 갱신하며, 'clear'로 지울 수 있습니다."
     ),
@@ -243,6 +244,7 @@ def _fill_fields(src: Path, values: dict[str, str], out: Path, state_line: str =
         result["state_line"] = line
     if state_line == "clear":
         result["cleared"] = cleared
+        result["cleared_held_by"] = "caller"
     return result
 
 
@@ -283,6 +285,7 @@ def _fill_cells(src: Path, edits: list[dict[str, Any]], final: Path, state_line:
         result["state_line"] = line
     if state_line == "clear":
         result["cleared"] = cleared
+        result["cleared_held_by"] = "caller"
     return result
 
 
@@ -434,6 +437,7 @@ def fill_form_packed(
                 result["state_line"] = line
             if state_line == "clear":
                 result["cleared"] = cleared
+                result["cleared_held_by"] = "caller"
             if include_text:
                 result["text"] = _read_text(cur)["text"]
             return result
@@ -1574,6 +1578,46 @@ def csv_to_json(csv_text: str, delimiter: str = "", infer_types: bool = False) -
         note += f" {MAX_ROWS}행을 넘어 잘랐습니다."
     return {"ok": True, "delimiter": delim, "columns": cols, "row_count": len(out),
             "rows": out, "truncated": trunc, "note": note}
+
+
+@server.tool()
+def text_diff(old_text: str, new_text: str, context: int = 3) -> dict[str, Any]:
+    """두 텍스트의 줄 단위 차이를 비교한다. (예: 문서 수정 전후, 두 버전의 설정 파일)
+
+    Args:
+        old_text: 이전 텍스트
+        new_text: 새 텍스트
+        context: 유니파이드 diff에 남길 앞뒤 같음 줄 수 (0~10, 기본 3)
+    Returns:
+        ok, changed, added(늘어난 줄 수), removed(줄어든 줄 수), similarity(0~1), unified_diff
+    """
+    if len(old_text) > 200_000 or len(new_text) > 200_000:
+        return {"ok": False, "error": "각 텍스트는 200,000자 이하여야 합니다"}
+    try:
+        ctx = max(0, min(10, int(context)))
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "context는 0~10 사이 정수여야 합니다"}
+    a = old_text.splitlines()
+    b = new_text.splitlines()
+    matcher = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    added = removed = 0
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag in ("insert", "replace"):
+            added += j2 - j1
+        if tag in ("delete", "replace"):
+            removed += i2 - i1
+    diff = "\n".join(difflib.unified_diff(
+        a, b, fromfile="old", tofile="new", n=ctx, lineterm=""
+    ))
+    return {
+        "ok": True,
+        "changed": bool(diff),
+        "added": added,
+        "removed": removed,
+        "similarity": round(matcher.ratio(), 4),
+        "unified_diff": diff,
+        "note": "줄 단위 비교입니다. 차이가 없으면 unified_diff는 빈 문자열입니다.",
+    }
 
 
 if __name__ == "__main__":
