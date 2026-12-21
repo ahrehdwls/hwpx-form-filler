@@ -1,0 +1,26 @@
+# Korea crypto x402 API
+
+Korean crypto market data over x402 (USDC on Base, pay per call, no account, no API key).
+All numbers are read live at request time from public Upbit, Bithumb, OKX, Coinbase and CoinGecko endpoints, with the source and fetch time in every response. Not financial advice.
+
+## Paid endpoints (POST, JSON body)
+
+- POST /v1/kimchi-premium — $0.005
+  Korea premium ("kimchi premium") per coin: upbit_krw, bithumb_krw, global_usd (+ global_source), usd_krw, premium_pct_upbit, premium_pct_bithumb, upbit_vs_bithumb_pct.
+  Body: {"coins": ["BTC","ETH"]}  (omit for top 10: BTC ETH XRP SOL DOGE ADA AVAX LINK DOT TRX)
+- POST /v1/korea-ticker — $0.003
+  One Korean exchange (upbit or bithumb): krw, change_24h_pct, volume_24h_krw.
+  Body: {"exchange": "upbit", "coins": ["BTC","ETH"]}
+- POST /v1/usdkrw — $0.001
+  USD/KRW implied by Upbit KRW-USDT plus daily reference rate.
+  Body: {}
+
+Payment: x402 "exact" scheme, USDC on Base mainnet (eip155:8453). An unpaid POST (or a GET/HEAD probe of a paid path) returns HTTP 402 with the price quote.
+
+## Free
+
+- GET /v1/sample — BTC premium only, free preview
+- GET /v1/pricing — prices
+- GET /health — status
+
+Definitions: premium_pct = korean_krw / usd_krw / global_usd - 1.
