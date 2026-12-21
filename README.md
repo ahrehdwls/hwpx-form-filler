@@ -58,7 +58,7 @@ Each is $0.01 per call via x402.
 | `hash_text` | SHA-256/SHA-1/MD5 (or any hashlib algorithm, e.g. sha512) hex and base64 digests of UTF-8 text. |
  Holiday dates come from the `holidays` package; temporary holidays declared ad hoc by the government may not be included.
 
-## Web metadata & data conversion tools (v1.8.0)
+## Web metadata & data conversion tools (v1.8.0–v1.9.0)
 
 Each is $0.01 per call via x402.
 
@@ -66,6 +66,7 @@ Each is $0.01 per call via x402.
 | --- | --- |
 | `url_metadata` | Read a page's `<head>` metadata: title, description, Open Graph / Twitter fields, OG image, canonical URL, favicons, language. No body text (use `fetch_url` for that); same SSRF guard as `fetch_url`. |
 | `json_to_csv` | Convert a JSON array of objects (or an object holding one such array) into CSV with a header row. Nested objects/arrays are written as JSON strings; delimiter `,` `;` `\t` `|`; up to 5,000 rows. |
+| `text_diff` | Compare two texts line by line: changed flag, added/removed line counts, similarity ratio (0–1), unified diff (`context` 0–10). Up to 200,000 characters each. |
 | `csv_to_json` | Convert CSV/TSV text into a list of objects using the first row as headers. Delimiter auto-detects; duplicate or empty headers are renamed; optional `infer_types` for numbers/booleans. Up to 5,000 rows. |
 
 ## Hosted usage
@@ -74,7 +75,7 @@ Add the gateway as a remote MCP server (an API key from MCPize is required once 
 
 - **Free tier**: 300 calls/month
 - **Pro**: $9/month, 5,000 calls
-- **Pay per call (x402, USDC on Base)**: $0.01 `analyze_form_packed` / `read_text` / `analyze_form` / `amount_to_korean` / `check_business_number` / `format_phone_number` / `korean_text_stats` / `extract_choseong` / `split_jamo` / `join_jamo` / `korean_holidays` / `korean_business_day` / `korean_age` / `romanize_korean` / `fetch_url` / `pdf_to_text` / `check_domain` / `validate_email` / `convert_timezone` / `cron_next` / `korean_vat` / `korean_withholding_tax` / `hash_text` / `url_metadata` / `json_to_csv` / `csv_to_json`, $0.02 `fill_form_packed` / `fill_fields` / `fill_cells`
+- **Pay per call (x402, USDC on Base)**: $0.01 `analyze_form_packed` / `read_text` / `analyze_form` / `amount_to_korean` / `check_business_number` / `format_phone_number` / `korean_text_stats` / `extract_choseong` / `split_jamo` / `join_jamo` / `korean_holidays` / `korean_business_day` / `korean_age` / `romanize_korean` / `fetch_url` / `pdf_to_text` / `check_domain` / `validate_email` / `convert_timezone` / `cron_next` / `korean_vat` / `korean_withholding_tax` / `hash_text` / `url_metadata` / `json_to_csv` / `csv_to_json` / `text_diff`, $0.02 `fill_form_packed` / `fill_fields` / `fill_cells`
 
 Typical flow: send the form to `analyze_form_packed` → fill fields and/or cells with `fill_form_packed` →
 the response contains `hwpx_base64` (the filled document) and a `report` with `verified` per field and per cell.
@@ -138,6 +139,8 @@ Set `HWPX_MCP_TRANSPORT=streamable-http` (or `PORT`) to serve the hosted mode lo
 - Documents are processed in memory for each call and are not stored by the server.
 - `fetch_url` reads up to 5 MB with a 15 s timeout and refuses private, loopback, link-local and reserved IPs (also on redirects). `check_domain`/`validate_email` answer from public DoH resolvers only.
 - The `state_line` verification line is a plain trailing paragraph appended to the document body; it is not a page footer and is not protected from editing. Without `state_line="mark"` nothing is added to the document.
+- The server runs with a 32 MB HTTP request-body cap (`max_request_body_size=32 * 1024 * 1024`); MCPize's gateway limit, if lower, has not been measured. Base64 inflates a file by about 4/3, so a packed payload must stay well under that.
+- `state_line="clear"` also returns `cleared_held_by: "caller"` — the server keeps no copy of the removed line, only the caller's report holds it.
 - Responses carry a `notChecked` list naming what the tool did not inspect for that operation (nested tables, merged-cell geometry, table re-read by the same coordinate written, the record line being an ordinary paragraph), printed beside the verified result rather than left only in this README.
 
 ## Files
