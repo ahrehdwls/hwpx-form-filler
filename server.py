@@ -16,6 +16,7 @@ import hashlib
 import io
 import ipaddress
 import json
+import math
 import os
 import re
 import socket
@@ -50,7 +51,7 @@ server = MCPServer(
         "cron_next(크론 식 다음 실행 시각), hash_text(텍스트 해시·base64 지문). "
         "한국 금융 계산 도구도 있습니다: korean_vat(부가세 포함·별도 계산), "
         "korean_withholding_tax(원천세 3.3%·8.8%·15.4% 계산), url_metadata(페이지 메타·OG), "
-        "json_to_csv(JSON 배열 → CSV), csv_to_json(CSV → JSON 목록), text_diff(두 텍스트 차이 비교). "
+        "json_to_csv(JSON 배열 → CSV), csv_to_json(CSV → JSON 목록), text_diff(두 텍스트 차이 비교), unit_convert(단위 변환: 길이·무게·부피·넓이·속도·데이터·온도). "
         "fill_fields·fill_cells·fill_form_packed에 state_line='mark'를 주면 문서 끝에 날짜·회차가 있는 검증 기록 줄을 남기고, "
         "다음 회차에는 이력에 이어 갱신하며, 'clear'로 지울 수 있습니다."
     ),
@@ -1623,6 +1624,71 @@ def text_diff(old_text: str, new_text: str, context: int = 3) -> dict[str, Any]:
         ],
         "note": "줄 단위 비교입니다. 차이가 없으면 unified_diff는 빈 문자열입니다. 서버는 입력·결과를 저장하지 않으므로 삭제된 문구는 호출자 기록에만 있습니다(removed_held_by=caller).",
     }
+
+
+_LINEAR_UNITS = {
+    # length -> meters
+    "mm": ("length", 0.001), "cm": ("length", 0.01), "m": ("length", 1.0), "km": ("length", 1000.0),
+    "in": ("length", 0.0254), "inch": ("length", 0.0254), "ft": ("length", 0.3048), "yd": ("length", 0.9144),
+    "mi": ("length", 1609.344), "mile": ("length", 1609.344), "리": ("length", 392.727), "자": ("length", 0.30303),
+    # mass -> kilograms
+    "mg": ("mass", 1e-6), "g": ("mass", 0.001), "kg": ("mass", 1.0), "t": ("mass", 1000.0), "ton": ("mass", 1000.0),
+    "lb": ("mass", 0.45359237), "oz": ("mass", 0.028349523125), "돈": ("mass", 0.00375), "근": ("mass", 0.6),
+    # volume -> liters
+    "ml": ("volume", 0.001), "l": ("volume", 1.0), "gal": ("volume", 3.785411784), "qt": ("volume", 0.946352946),
+    "pt": ("volume", 0.473176473), "cup": ("volume", 0.2365882365), "홉": ("volume", 0.18039),
+    # area -> square meters
+    "cm2": ("area", 0.0001), "m2": ("area", 1.0), "km2": ("area", 1e6), "ft2": ("area", 0.09290304),
+    "평": ("area", 3.305785), "pyeong": ("area", 3.305785), "ha": ("area", 10000.0), "acre": ("area", 4046.8564224),
+    # speed -> m/s
+    "m/s": ("speed", 1.0), "km/h": ("speed", 0.2777777778), "kmh": ("speed", 0.2777777778),
+    "mph": ("speed", 0.44704), "knot": ("speed", 0.5144444444),
+    # data -> bytes (decimal-ish labels, 1024 based)
+    "b": ("data", 1.0), "kb": ("data", 1024.0), "mb": ("data", 1024.0**2), "gb": ("data", 1024.0**3), "tb": ("data", 1024.0**4),
+}
+
+
+@server.tool()
+def unit_convert(value: float, from_unit: str, to_unit: str) -> dict[str, Any]:
+    """단위를 바꾼다. (길이·무게·부피·넓이·속도·데이터 크기·온도)
+
+    Args:
+        value: 바꿀 값
+        from_unit: 원래 단위 (예: km, kg, L, 평, C, MB)
+        to_unit: 바꿀 단위 (예: mi, lb, gal, m2, F, GB)
+    Returns:
+        ok, value, from_unit, to_unit, result(반올림한 값), category
+    """
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "value는 숫자여야 합니다"}
+    if not (math.isfinite(v)):
+        return {"ok": False, "error": "value는 유한한 숫자여야 합니다"}
+    fu = str(from_unit).strip()
+    tu = str(to_unit).strip()
+    flow, tlow = fu.lower(), tu.lower()
+    temps = {"c": "C", "°c": "C", "f": "F", "°f": "F", "k": "K"}
+    if flow in temps or tlow in temps:
+        if flow not in temps or tlow not in temps:
+            return {"ok": False, "error": "온도 단위(C/F/K)는 서로끼리만 바꿀 수 있습니다"}
+        f, t = temps[flow], temps[tlow]
+        c = v if f == "C" else (v - 32) * 5 / 9 if f == "F" else v - 273.15
+        out = c if t == "C" else c * 9 / 5 + 32 if t == "F" else c + 273.15
+        return {"ok": True, "category": "temperature", "value": v, "from_unit": f, "to_unit": t, "result": round(out, 6)}
+    if flow not in _LINEAR_UNITS:
+        return {"ok": False, "error": f"알 수 없는 단위입니다: {from_unit}", "units": sorted(_LINEAR_UNITS)}
+    if tlow not in _LINEAR_UNITS:
+        return {"ok": False, "error": f"알 수 없는 단위입니다: {to_unit}", "units": sorted(_LINEAR_UNITS)}
+    fc, ff = _LINEAR_UNITS[flow]
+    tc, tf = _LINEAR_UNITS[tlow]
+    if fc != tc:
+        return {"ok": False, "error": f"단위 종류가 다릅니다: {fu}({fc}) → {tu}({tc})"}
+    out = v * ff / tf
+    res = round(out, 10)
+    if abs(res) >= 1e15 or (0 < abs(res) < 1e-9):
+        res = float(f"{res:.10g}")
+    return {"ok": True, "category": fc, "value": v, "from_unit": fu, "to_unit": tu, "result": res}
 
 
 if __name__ == "__main__":
