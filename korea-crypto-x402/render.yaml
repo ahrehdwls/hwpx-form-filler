@@ -1,0 +1,30 @@
+# Render Blueprint: free web service ($0).
+# Secrets (CDP keys, wallet address) are set in the Render dashboard or API, never here.
+services:
+  - type: web
+    name: korea-crypto-x402
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: FACILITATOR_PROVIDER
+        value: cdp
+      - key: X402_NETWORK
+        value: eip155:8453
+      - key: ALLOW_MAINNET
+        value: "true"
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "30"
+      # Set these in the dashboard (sync: false = prompt on blueprint deploy):
+      - key: X402_PAY_TO
+        sync: false
+      - key: CDP_API_KEY_ID
+        sync: false
+      - key: CDP_API_KEY_SECRET
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false
