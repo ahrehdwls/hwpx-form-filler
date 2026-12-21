@@ -1657,7 +1657,7 @@ def unit_convert(value: float, from_unit: str, to_unit: str) -> dict[str, Any]:
         from_unit: 원래 단위 (예: km, kg, L, 평, C, MB)
         to_unit: 바꿀 단위 (예: mi, lb, gal, m2, F, GB)
     Returns:
-        ok, value, from_unit, to_unit, result(반올림한 값), category
+        ok, value, from_unit, to_unit, result(반올림한 값), category, source(원래 값·단위 그대로)
     """
     try:
         v = float(value)
@@ -1675,7 +1675,7 @@ def unit_convert(value: float, from_unit: str, to_unit: str) -> dict[str, Any]:
         f, t = temps[flow], temps[tlow]
         c = v if f == "C" else (v - 32) * 5 / 9 if f == "F" else v - 273.15
         out = c if t == "C" else c * 9 / 5 + 32 if t == "F" else c + 273.15
-        return {"ok": True, "category": "temperature", "value": v, "from_unit": f, "to_unit": t, "result": round(out, 6)}
+        return {"ok": True, "category": "temperature", "value": v, "from_unit": f, "to_unit": t, "result": round(out, 6), "source": {"value": v, "unit": f}, "note": "source keeps the original value and unit beside the result; nothing is replaced"}
     if flow not in _LINEAR_UNITS:
         return {"ok": False, "error": f"알 수 없는 단위입니다: {from_unit}", "units": sorted(_LINEAR_UNITS)}
     if tlow not in _LINEAR_UNITS:
@@ -1688,7 +1688,7 @@ def unit_convert(value: float, from_unit: str, to_unit: str) -> dict[str, Any]:
     res = round(out, 10)
     if abs(res) >= 1e15 or (0 < abs(res) < 1e-9):
         res = float(f"{res:.10g}")
-    return {"ok": True, "category": fc, "value": v, "from_unit": fu, "to_unit": tu, "result": res}
+    return {"ok": True, "category": fc, "value": v, "from_unit": fu, "to_unit": tu, "result": res, "source": {"value": v, "unit": fu}, "note": "source keeps the original value and unit beside the result; nothing is replaced"}
 
 
 if __name__ == "__main__":
