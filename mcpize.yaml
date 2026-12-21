@@ -120,3 +120,6 @@ pricing:
     - name: "korean_lunar_solar"
       price: "0.01"
       description: "한국 음력↔양력 변환 — 1000~2050년, 윤달, 간지(병오년 경자월 기사일)"
+    - name: "qr_code"
+      price: "0.01"
+      description: "텍스트·URL → QR 코드 — 오프라인 SVG 또는 PNG(base64), 오류 정정 l/m/q/h, 크기·여백 선택"
