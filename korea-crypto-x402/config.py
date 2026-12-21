@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 TESTNET = "eip155:84532"  # Base Sepolia
 MAINNET = "eip155:8453"   # Base
@@ -41,6 +42,8 @@ class Config:
     rate_limit_per_minute: int
     max_body_bytes: int
     public_base_url: str
+    free_until: str  # canonical ISO-8601 UTC string, "" when the promo is off
+    free_until_ts: float  # epoch seconds, 0.0 when off
 
     @property
     def is_mainnet(self) -> bool:
@@ -77,6 +80,9 @@ def load_config(env: dict | None = None) -> Config:
     if provider == "cdp" and not (key_id and key_secret):
         raise ConfigError("CDP_API_KEY_ID and CDP_API_KEY_SECRET are required for cdp")
 
+    free_raw = get("FREE_UNTIL")
+    free_until, free_until_ts = parse_free_until(free_raw)
+
     return Config(
         facilitator_provider=provider,
         network=network,
@@ -88,4 +94,27 @@ def load_config(env: dict | None = None) -> Config:
         rate_limit_per_minute=int(get("RATE_LIMIT_PER_MINUTE", "30")),
         max_body_bytes=int(get("MAX_BODY_BYTES", "16384")),
         public_base_url=get("PUBLIC_BASE_URL").rstrip("/"),
+        free_until=free_until,
+        free_until_ts=free_until_ts,
     )
+
+
+def parse_free_until(raw: str) -> tuple[str, float]:
+    """Parse FREE_UNTIL ("2027-01-05T00:00:00Z" or "2027-01-05") -> (iso, epoch).
+
+    Empty -> ("", 0.0) = promo off. Unparseable -> ConfigError so a typo never
+    silently keeps a paid API free forever.
+    """
+    raw = (raw or "").strip()
+    if not raw:
+        return "", 0.0
+    text = raw[:-1] + "+00:00" if raw.endswith(("Z", "z")) else raw
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        raise ConfigError(
+            f"FREE_UNTIL must be ISO-8601 like 2027-01-05T00:00:00Z, got {raw!r}") from None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    dt = dt.astimezone(timezone.utc)
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ"), dt.timestamp()
