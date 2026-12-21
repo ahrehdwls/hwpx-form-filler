@@ -6,10 +6,14 @@ and settlement are delegated to a facilitator:
 - FACILITATOR_PROVIDER=cdp    -> Coinbase CDP Facilitator (needs API keys)
 - FACILITATOR_PROVIDER=public -> https://x402.org/facilitator (TESTNET ONLY)
 
-Paid routes are always paid in production (no free quota) so unpaid probes and
-the CDP Bazaar indexer see a real 402. GET /v1/sample is a free, rate-limited
-preview (one coin). Nothing is stored; responses are computed from public
-exchange endpoints at request time.
+Paid routes are paid in production, so unpaid probes and the CDP Bazaar indexer
+see a real 402. Optional launch promo: while FREE_UNTIL (ISO-8601 UTC) is in the
+future, POST calls to the paid routes are served free without any payment header
+(response carries a "promo" object and X-Promo-* headers); GET/HEAD directory
+probes still get the 402 quote so the listings stay indexable. When the time
+passes the promo ends on its own. GET /v1/sample is a free, rate-limited preview
+(one coin). Nothing is stored; responses are computed from public exchange
+endpoints at request time.
 """
 from __future__ import annotations
 
@@ -90,7 +94,6 @@ def _log_usage(event: dict) -> None:
 
 
 _middleware_cls, _routes, _server = _payment_middleware()
-app.add_middleware(_middleware_cls, routes=_routes, server=_server)
 
 
 @app.middleware("http")
@@ -111,10 +114,46 @@ async def guard(request: Request, call_next):
     return await call_next(request)
 
 
-# Outermost: directory GET/HEAD probes get the same 402 quote as an unpaid POST.
 from probe import DirectoryProbeMiddleware  # noqa: E402
 
-app.add_middleware(DirectoryProbeMiddleware, paid_paths={r.path for r in ROUTES})
+PAID_PATHS = {r.path for r in ROUTES}
+PROMO_NOTE = ("Launch promo: POST calls to the paid endpoints are free right now, no "
+              "payment header needed. When the window closes, x402 payment resumes "
+              "automatically at the listed prices.")
+
+
+def _promo_state() -> dict:
+    now = time.time()
+    active = bool(cfg.free_until_ts) and now < cfg.free_until_ts
+    return {"active": active, "free_until": cfg.free_until or None,
+            "remaining_seconds": max(0, int(cfg.free_until_ts - now)) if cfg.free_until_ts else 0,
+            "note": PROMO_NOTE if active else None}
+
+
+class PromoMiddleware:
+    """While the free window is open, send unpaid POSTs on paid paths to the
+    plain FastAPI app (flag x402_promo_free=True) instead of the x402 payment
+    middleware, so callers pay nothing. Directory GET/HEAD probes keep going to
+    the payment middleware so they still receive a 402 quote."""
+
+    def __init__(self, app, free_app, paid_paths):
+        self.app = app
+        self.free_app = free_app
+        self.paid_paths = set(paid_paths)
+
+    async def __call__(self, scope, receive, send):
+        if (scope.get("type") == "http"
+                and scope.get("method", "").upper() == "POST"
+                and scope.get("path") in self.paid_paths
+                and not scope.get("x402_directory_probe")
+                and _promo_state()["active"]
+                and not any(k.lower() in (b"payment-signature", b"x-payment")
+                            for k, _ in (scope.get("headers") or []))):
+            scope = dict(scope)
+            scope["x402_promo_free"] = True
+            await self.free_app(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
 
 
 def _bad(detail: str, status: int = 400):
@@ -136,12 +175,25 @@ async def _read_json(request: Request):
 async def health():
     return {"service": "KoreaCryptoX402", "status": "ok", "network": cfg.network,
             "facilitator": cfg.facilitator_provider,
-            "paid_endpoints": {r.path: cfg.prices[r.key] for r in ROUTES}}
+            "paid_endpoints": {r.path: cfg.prices[r.key] for r in ROUTES},
+            "promo": _promo_state()}
+
+
+@app.get("/v1/promo")
+async def promo():
+    st = _promo_state()
+    return {"promo": st,
+            "endpoints": [{"path": r.path, "method": "POST",
+                           "price_usd_after_promo": cfg.prices[r.key],
+                           "example_body": r.example_input} for r in ROUTES],
+            "free_forever": {"path": "/v1/sample", "method": "GET",
+                             "limits": "BTC only, rate limited"}}
 
 
 @app.get("/v1/pricing")
 async def pricing():
     return {
+        "promo": _promo_state(),
         "sample": {"path": "/v1/sample", "method": "GET", "price_usd": "0",
                    "limits": "one coin (BTC), BTC premium only"},
         "paid": {r.key: {"path": r.path, "method": "POST",
@@ -168,7 +220,8 @@ def _paid_handler(key: str):
     fn = TOOLS[key]
 
     async def handler(request: Request):
-        # Reached only after the x402 middleware settled payment.
+        # Reached after the x402 middleware settled payment, or free during the promo.
+        free = bool(request.scope.get("x402_promo_free"))
         data, error = await _read_json(request)
         if error:
             return error
@@ -179,6 +232,15 @@ def _paid_handler(key: str):
         except UpstreamError as exc:
             return JSONResponse({"error": "upstream_unavailable", "detail": str(exc)},
                                 status_code=502)
+        if free:
+            st = _promo_state()
+            body = dict(result)
+            body["promo"] = {"free": True, "free_until": st["free_until"],
+                             "note": PROMO_NOTE}
+            _log_usage({"endpoint": key, "paid": False, "promo": True,
+                        "price_usd": "0", "network": cfg.network})
+            return JSONResponse(body, headers={"X-Promo-Active": "true",
+                                               "X-Promo-Free-Until": st["free_until"] or ""})
         _log_usage({"endpoint": key, "paid": True, "price_usd": cfg.prices[key],
                     "network": cfg.network})
         return result
@@ -196,3 +258,11 @@ async def llms_txt():
     if not path.exists():
         return JSONResponse({"error": "not_found"}, status_code=404)
     return PlainTextResponse(path.read_text(encoding="utf-8"), media_type="text/plain")
+
+
+# ASGI chain, innermost -> outermost:
+#   FastAPI (routes + guard rate limit) -> x402 payment middleware
+#   -> PromoMiddleware (free window bypass) -> DirectoryProbeMiddleware (402 quote)
+_paid_app = _middleware_cls(app, routes=_routes, server=_server)
+app = DirectoryProbeMiddleware(PromoMiddleware(_paid_app, app, PAID_PATHS),
+                               paid_paths=PAID_PATHS)
