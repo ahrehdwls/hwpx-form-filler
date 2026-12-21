@@ -3,14 +3,14 @@ import asyncio, json, sys
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.client.session import ClientSession
 
-SAMPLE = "samples/form_test.hwpx"
-OUT = "samples/form_test_mcp.hwpx"
+SAMPLE = "/workspace/work/mcp-hwp/samples/form_test.hwpx"
+OUT = "/workspace/work/mcp-hwp/samples/form_test_mcp.hwpx"
 
 
 async def main():
     params = StdioServerParameters(
-        command="sys.executable",
-        args=["server.py"],
+        command="/workspace/work/mcp-hwp/.venv/bin/python",
+        args=["/workspace/work/mcp-hwp/server.py"],
     )
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
@@ -43,6 +43,10 @@ async def main():
             r = await session.call_tool("read_text", {"file_path": OUT})
             print("READ_TEXT:", json.loads(r.content[0].text)["text"])
 
+            r = await session.call_tool("text_diff", {"old_text": "a\nb", "new_text": "a\nc"})
+            td = json.loads(r.content[0].text)
+            print("TEXT_DIFF:", td["changed"], td["added"], td["removed"], td.get("removed_held_by"), len(td.get("notChecked", [])))
+
             # 호스팅용(base64) 도구 점검
             import base64
             packed_in = base64.b64encode(open(SAMPLE, "rb").read()).decode()
@@ -55,9 +59,9 @@ async def main():
                 "include_text": True,
             })
             packed = json.loads(r.content[0].text)
-            print("PACKED verified:", packed["report"]["fields"]["verified"], "|", packed["report"]["cells"]["edits"])
+            print("PACKED verified:", packed["report"]["fields"]["verified"], "|", packed["report"]["cells"]["edits"], "| notChecked:", len(packed.get("notChecked", [])))
             print("PACKED text:", packed["text"][:120].replace("\n", " / "))
-            open("samples/form_test_packed.hwpx", "wb").write(base64.b64decode(packed["hwpx_base64"]))
+            open("/workspace/work/mcp-hwp/samples/form_test_packed.hwpx", "wb").write(base64.b64decode(packed["hwpx_base64"]))
             print("PACKED saved, bytes:", len(base64.b64decode(packed["hwpx_base64"])))
 
 
