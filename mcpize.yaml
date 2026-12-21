@@ -5,7 +5,7 @@ description: |-
   한글(HWPX) 양식 자동 채우기 MCP 서버. 양식을 받아 누름틀(필드)과 표의 빈 칸에 값을 채워
   제출용 HWPX로 돌려주고, 금액 한글 표기·사업자등록번호 검증·전화번호 정리·한국 공휴일·영업일·만 나이·로마자 표기 도구를 제공한다.
   범용 도구도 함께 있다: 웹 페이지·PDF 읽기(fetch_url), PDF 텍스트 추출, 도메인 DNS·SPF·DMARC 확인,
-  이메일 MX 점검, 시간대 변환, 크론 식 다음 실행 시각, 텍스트 해시, 페이지 메타(OG), JSON↔CSV 변환, 텍스트 diff.
+  이메일 MX 점검, 시간대 변환, 크론 식 다음 실행 시각, 텍스트 해시, 페이지 메타(OG), JSON↔CSV 변환, 텍스트 diff, 단위 변환.
   한국 금융 계산(부가세 분리·원천세 3.3%).
 runtime: python
 entry: server.py
@@ -111,3 +111,6 @@ pricing:
     - name: "text_diff"
       price: "0.01"
       description: "두 텍스트의 줄 단위 차이 — changed·added·removed·similarity·unified diff"
+    - name: "unit_convert"
+      price: "0.01"
+      description: "단위 변환 — 길이·무게·부피·넓이·속도·데이터 크기·온도"
