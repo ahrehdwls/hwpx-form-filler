@@ -44,14 +44,14 @@ server = MCPServer(
         "서류 작성에 쓰이는 도우미 도구도 있습니다: amount_to_korean(금액 한글 표기), "
         "check_business_number(사업자등록번호 검증), format_phone_number(전화번호 정리), "
         "korean_holidays(한국 공휴일 목록), korean_business_day(영업일 계산), "
-        "korean_age(만 나이·연 나이·세는나이 계산), romanize_korean(한글 로마자 표기). "
+        "korean_age(만 나이·연 나이·세는나이 계산), romanize_korean(한글 로마자 표기), korean_lunar_solar(음력↔양력 변환). "
         "한글과 무관한 범용 도구도 있습니다: fetch_url(웹 페이지·PDF 본문 읽기), "
         "pdf_to_text(PDF base64 → 텍스트), check_domain(DNS·SPF·DMARC 확인), "
         "validate_email(이메일 형식·MX 점검), convert_timezone(시간대 변환), "
         "cron_next(크론 식 다음 실행 시각), hash_text(텍스트 해시·base64 지문). "
         "한국 금융 계산 도구도 있습니다: korean_vat(부가세 포함·별도 계산), "
         "korean_withholding_tax(원천세 3.3%·8.8%·15.4% 계산), url_metadata(페이지 메타·OG), "
-        "json_to_csv(JSON 배열 → CSV), csv_to_json(CSV → JSON 목록), text_diff(두 텍스트 차이 비교), unit_convert(단위 변환: 길이·무게·부피·넓이·속도·데이터·온도), world_holidays(다른 나라 공휴일 목록, ISO 2자리 국가 코드). "
+        "json_to_csv(JSON 배열 → CSV), csv_to_json(CSV → JSON 목록), text_diff(두 텍스트 차이 비교), unit_convert(단위 변환: 길이·무게·부피·넓이·속도·데이터·온도), world_holidays(다른 나라 공휴일 목록, ISO 2자리 국가 코드), korean_lunar_solar(음력↔양력 변환, 간지). "
         "fill_fields·fill_cells·fill_form_packed에 state_line='mark'를 주면 문서 끝에 날짜·회차가 있는 검증 기록 줄을 남기고, "
         "다음 회차에는 이력에 이어 갱신하며, 'clear'로 지울 수 있습니다."
     ),
@@ -782,6 +782,67 @@ def world_holidays(country: str, year: int, weekday_only: bool = False) -> dict[
         rows.append({"date": d.isoformat(), "weekday": _WEEKDAY_KO[d.weekday()], "name": name})
     return {"country": code, "year": year, "count": len(rows), "holidays": rows,
             "note": "이름은 라이브러리 원문(대개 영어)이며 나라마다 지방·종교 공휴일을 일부만 담습니다. 법정 공휴일 전체는 그 나라 공식 고시를 확인하세요."}
+
+
+@server.tool()
+def korean_lunar_solar(year: int, month: int, day: int, direction: str = "solar_to_lunar", intercalary: bool = False) -> dict[str, Any]:
+    """한국 음력과 양력 날짜를 서로 바꾼다(한국천문연구원 음양력 계산 방식의 라이브러리, 1000~2050년).
+
+    예: 2026-12-21 양력 → 음력 2026-11-13, 병오년 경자월 기사일.
+    음력 윤달은 intercalary=True로 지정한다(2025년 윤6월 등).
+
+    Args:
+        year, month, day: 바꿀 날짜 (양력 또는 음력)
+        direction: "solar_to_lunar"(양력→음력) 또는 "lunar_to_solar"(음력→양력)
+        intercalary: lunar_to_solar에서만, 윤달 여부. 없는 윤달이면 오류를 돌려준다.
+
+    Returns:
+        ok, direction, solar (YYYY-MM-DD), lunar (YYYY-MM-DD), lunar_year, lunar_month, lunar_day,
+        is_leap_month, gapja (예: "병오년 경자월 기사일"), note
+    """
+    from korean_lunar_calendar import KoreanLunarCalendar
+
+    if isinstance(year, bool) or isinstance(month, bool) or isinstance(day, bool):
+        return {"ok": False, "error": "year·month·day는 정수여야 합니다"}
+    if not (1000 <= year <= 2050):
+        return {"ok": False, "error": "연도는 1000~2050 사이여야 합니다"}
+    d = (direction or "").strip().lower()
+    cal = KoreanLunarCalendar()
+    if d in ("solar_to_lunar", "solar2lunar", "s2l"):
+        d = "solar_to_lunar"
+        try:
+            ok = cal.setSolarDate(year, month, day)
+        except Exception as exc:  # 잘못된 날짜
+            return {"ok": False, "error": f"양력 날짜가 올바르지 않습니다: {exc}"}
+        if not ok:
+            return {"ok": False, "error": f"양력 {year}-{month:02d}-{day:02d}은 계산 범위 밖이거나 올바른 날짜가 아닙니다"}
+    elif d in ("lunar_to_solar", "lunar2solar", "l2s"):
+        d = "lunar_to_solar"
+        try:
+            ok = cal.setLunarDate(year, month, day, bool(intercalary))
+        except Exception as exc:
+            return {"ok": False, "error": f"음력 날짜가 올바르지 않습니다: {exc}"}
+        if not ok:
+            leap = " 윤달" if intercalary else ""
+            return {"ok": False, "error": f"음력 {year}-{month:02d}-{day:02d}{leap}은 없는 날짜입니다(그 해에 없는 윤달이거나 그 달 일수를 넘었습니다)"}
+    else:
+        return {"ok": False, "error": "direction은 'solar_to_lunar' 또는 'lunar_to_solar'여야 합니다"}
+
+    solar = cal.SolarIsoFormat().strip()
+    lunar_raw = cal.LunarIsoFormat().strip()
+    m = re.match(r"(\d{4})-(\d{1,2})-(\d{1,2})", lunar_raw)
+    if not m:
+        return {"ok": False, "error": f"음력 날짜를 읽지 못했습니다: {lunar_raw}"}
+    ly, lm, ld = (int(x) for x in m.groups())
+    lunar = f"{ly:04d}-{lm:02d}-{ld:02d}"
+    try:
+        gapja = cal.getGapJaString()
+    except Exception:
+        gapja = None
+    return {"ok": True, "direction": d, "solar": solar, "lunar": lunar,
+            "lunar_year": ly, "lunar_month": lm, "lunar_day": ld,
+            "is_leap_month": bool(cal.isIntercalation), "gapja": gapja,
+            "note": "음력 월은 평달·윤달이 같은 숫자로 나와 is_leap_month로 구분합니다. 한국의 공휴일·제사·생일 날짜에 쓰고, 공식 서류에는 법령·고시를 확인하세요."}
 
 
 @server.tool()
