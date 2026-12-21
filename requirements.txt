@@ -5,3 +5,4 @@ pypdf==7.4.2
 croniter==8.0.0
 tzdata==2026.6
 korean-lunar-calendar==0.4.0
+segno==1.6.6
