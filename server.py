@@ -51,7 +51,7 @@ server = MCPServer(
         "cron_next(크론 식 다음 실행 시각), hash_text(텍스트 해시·base64 지문). "
         "한국 금융 계산 도구도 있습니다: korean_vat(부가세 포함·별도 계산), "
         "korean_withholding_tax(원천세 3.3%·8.8%·15.4% 계산), url_metadata(페이지 메타·OG), "
-        "json_to_csv(JSON 배열 → CSV), csv_to_json(CSV → JSON 목록), text_diff(두 텍스트 차이 비교), unit_convert(단위 변환: 길이·무게·부피·넓이·속도·데이터·온도), world_holidays(다른 나라 공휴일 목록, ISO 2자리 국가 코드), korean_lunar_solar(음력↔양력 변환, 간지). "
+        "json_to_csv(JSON 배열 → CSV), csv_to_json(CSV → JSON 목록), text_diff(두 텍스트 차이 비교), unit_convert(단위 변환: 길이·무게·부피·넓이·속도·데이터·온도), world_holidays(다른 나라 공휴일 목록, ISO 2자리 국가 코드), korean_lunar_solar(음력↔양력 변환, 간지), qr_code(텍스트·URL → QR 코드 SVG/PNG). "
         "fill_fields·fill_cells·fill_form_packed에 state_line='mark'를 주면 문서 끝에 날짜·회차가 있는 검증 기록 줄을 남기고, "
         "다음 회차에는 이력에 이어 갱신하며, 'clear'로 지울 수 있습니다."
     ),
@@ -844,6 +844,57 @@ def korean_lunar_solar(year: int, month: int, day: int, direction: str = "solar_
             "is_leap_month": bool(cal.isIntercalation), "gapja": gapja,
             "note": "음력 월은 평달·윤달이 같은 숫자로 나와 is_leap_month로 구분합니다. 한국의 공휴일·제사·생일 날짜에 쓰고, 공식 서류에는 법령·고시를 확인하세요."}
 
+
+@server.tool()
+def qr_code(text: str, error: str = "m", scale: int = 4, border: int = 2, format: str = "svg") -> dict[str, Any]:
+    """텍스트·URL을 QR 코드로 만든다(segno, 인터넷 접속 없음).
+
+    Args:
+        text: 넣을 내용 (최대 약 2,900바이트 — error에 따라 더 짧아짐)
+        error: 복원 수준 "l" | "m"(기본) | "q" | "h" — 높을수록 더 크고 손상에 강함
+        scale: 칸 크기(픽셀, 1~20). SVG의 한 칸 폭·PNG 픽셀 배율
+        border: 사방 여백(칸 수, 0~10, 기본 2)
+        format: "svg"(기본) 또는 "png"
+
+    Returns:
+        ok, format, version (QR 버전 1~40), error, modules (가로 칸 수), size (SVG의 viewBox 크기 또는 PNG 픽셀 크기),
+        svg(문자열) 또는 png_base64, note
+    """
+    import segno
+
+    if not isinstance(text, str) or not text.strip():
+        return {"ok": False, "error": "text가 비었습니다"}
+    raw = text.encode("utf-8")
+    if len(raw) > 2953:
+        return {"ok": False, "error": f"text가 너무 깁니다({len(raw)}바이트) — QR 최대는 약 2,900바이트입니다"}
+    e = (error or "m").strip().lower()
+    if e not in ("l", "m", "q", "h"):
+        return {"ok": False, "error": "error는 'l', 'm', 'q', 'h' 중 하나여야 합니다"}
+    fmt = (format or "svg").strip().lower()
+    if fmt not in ("svg", "png"):
+        return {"ok": False, "error": "format은 'svg' 또는 'png'여야 합니다"}
+    try:
+        scale = int(scale); border = int(border)
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "scale·border는 정수여야 합니다"}
+    if not (1 <= scale <= 20) or not (0 <= border <= 10):
+        return {"ok": False, "error": "scale은 1~20, border는 0~10이어야 합니다"}
+    try:
+        q = segno.make(text, error=e)
+    except segno.DataOverflowError:
+        return {"ok": False, "error": "이 error 수준에는 text가 너무 깁니다 — error를 'l'로 낮추거나 text를 줄이세요"}
+    modules = q.symbol_size(border=0)[0]
+    note = "흰 바탕에 그대로 인쇄하세요. 오류 정정 수준과 여백(border)을 유지하고, 만든 코드는 서버에 저장하지 않습니다."
+    base = {"ok": True, "format": fmt, "version": q.version, "error": e, "modules": modules, "note": note}
+    if fmt == "svg":
+        buf = io.BytesIO()
+        q.save(buf, kind="svg", scale=scale, border=border, xmldecl=False)
+        return {**base, "size": (modules + 2 * border) * scale, "svg": buf.getvalue().decode("utf-8")}
+    buf = io.BytesIO()
+    q.save(buf, kind="png", scale=scale, border=border)
+    data = buf.getvalue()
+    png = q.symbol_size(scale=scale, border=border)
+    return {**base, "size": png, "png_base64": base64.b64encode(data).decode("ascii")}
 
 @server.tool()
 def korean_business_day(date: str, offset_days: int = 0) -> dict[str, Any]:
