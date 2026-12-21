@@ -64,5 +64,22 @@ async def main():
             open("/workspace/work/mcp-hwp/samples/form_test_packed.hwpx", "wb").write(base64.b64decode(packed["hwpx_base64"]))
             print("PACKED saved, bytes:", len(base64.b64decode(packed["hwpx_base64"])))
 
+            # 범용 도구 점검 (v1.12.0~v1.13.1)
+            r = await session.call_tool("unit_convert", {"value": 10, "from_unit": "km", "to_unit": "mi"})
+            uc = json.loads(r.content[0].text)
+            print("UNIT_CONVERT:", uc.get("ok"), round(uc.get("result", 0), 4), uc.get("source"))
+            r = await session.call_tool("world_holidays", {"country": "JP", "year": 2026, "weekday_only": True})
+            wh = json.loads(r.content[0].text)
+            print("WORLD_HOLIDAYS:", wh.get("count"), "note" in wh, "error" in wh)
+            r = await session.call_tool("korean_lunar_solar", {"year": 2026, "month": 12, "day": 21, "direction": "solar_to_lunar"})
+            ls = json.loads(r.content[0].text)
+            print("LUNAR:", ls.get("ok"), ls.get("lunar"), ls.get("gapja"))
+            r = await session.call_tool("qr_code", {"text": "https://example.com", "format": "svg"})
+            qr = json.loads(r.content[0].text)
+            print("QR:", qr.get("ok"), qr.get("format"), qr.get("modules"), 'xmlns="http://www.w3.org/2000/svg"' in (qr.get("svg") or ""))
+            r = await session.call_tool("korean_business_day", {"date": "2026-12-24", "offset_days": 1})
+            bd = json.loads(r.content[0].text)
+            print("BUSINESS_DAY:", bd.get("result_date"), bd.get("skipped"))
+
 
 asyncio.run(main())
