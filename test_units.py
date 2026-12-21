@@ -158,6 +158,9 @@ def main():
     overq = server.qr_code("가" * 600, "q")
     check("qr_code overflow q", overq.get("overflow_bytes") == 137 and overq.get("error_level") == "q", overq.get("overflow_bytes"))
 
+    import helpers
+    check("helpers import", helpers._number_to_korean(1234) == "일천이백삼십사" and helpers._normalize_phone("+82 10-1234-5678") == "01012345678", "helpers")
+
     print("test_units: all checks passed")
 
 
