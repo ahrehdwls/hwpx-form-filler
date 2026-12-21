@@ -815,17 +815,20 @@ def korean_lunar_solar(year: int, month: int, day: int, direction: str = "solar_
 def qr_code(text: str, error: str = "m", scale: int = 4, border: int = 2, format: str = "svg") -> dict[str, Any]:
     """텍스트·URL을 QR 코드로 만든다(오프라인 segno).
     Args: text(최대 약 2,900바이트, error에 따라 더 짧음), error "l"|"m"|"q"|"h", scale 1~20, border 0~10, format "svg"|"png".
-    Returns: ok, format, version, error, modules, size, svg 또는 png_base64, note"""
+    Returns: ok, format, version, error, modules, size, svg 또는 png_base64, note; 오류 시 error, bytes, max_bytes, overflow_bytes, error_level"""
     import segno
 
     if not isinstance(text, str) or not text.strip():
         return {"ok": False, "error": "text가 비었습니다"}
     raw = text.encode("utf-8")
-    if len(raw) > 2953:
-        return {"ok": False, "error": f"text가 너무 깁니다({len(raw)}바이트) — QR 최대는 약 2,900바이트입니다"}
     e = (error or "m").strip().lower()
     if e not in ("l", "m", "q", "h"):
         return {"ok": False, "error": "error는 'l', 'm', 'q', 'h' 중 하나여야 합니다"}
+    capacity = {"l": 2953, "m": 2331, "q": 1663, "h": 1273}[e]
+    if len(raw) > capacity:
+        over = len(raw) - capacity
+        return {"ok": False, "error": f"text가 이 error 수준('{e}')에 {over}바이트 초과합니다({len(raw)}바이트, 최대 {capacity}바이트) — {over}바이트 줄이거나 error를 낮추세요",
+                "bytes": len(raw), "max_bytes": capacity, "overflow_bytes": over, "error_level": e}
     fmt = (format or "svg").strip().lower()
     if fmt not in ("svg", "png"):
         return {"ok": False, "error": "format은 'svg' 또는 'png'여야 합니다"}
@@ -838,7 +841,9 @@ def qr_code(text: str, error: str = "m", scale: int = 4, border: int = 2, format
     try:
         q = segno.make(text, error=e)
     except segno.DataOverflowError:
-        return {"ok": False, "error": "이 error 수준에는 text가 너무 깁니다 — error를 'l'로 낮추거나 text를 줄이세요"}
+        over = max(1, len(raw) - capacity)
+        return {"ok": False, "error": f"text가 이 error 수준('{e}')에 {over}바이트 초과합니다({len(raw)}바이트, 최대 {capacity}바이트) — {over}바이트 줄이거나 error를 낮추세요",
+                "bytes": len(raw), "max_bytes": capacity, "overflow_bytes": over, "error_level": e}
     modules = q.symbol_size(border=0)[0]
     note = "흰 바탕에 그대로 인쇄하세요. 오류 정정 수준과 여백(border)을 유지하고, 만든 코드는 서버에 저장하지 않습니다."
     base = {"ok": True, "format": fmt, "version": q.version, "error": e, "modules": modules, "note": note}
