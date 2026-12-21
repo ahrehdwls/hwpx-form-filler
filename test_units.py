@@ -2,6 +2,7 @@
 
 Run: .venv/bin/python test_units.py
 """
+import base64
 import sys
 
 import server
@@ -142,6 +143,16 @@ def main():
         server.world_holidays("US", 1800); check("world_holidays year range", False, "no error")
     except ValueError:
         check("world_holidays year range", True, "")
+
+    # qr_code
+    q = server.qr_code("https://example.com")
+    check("qr_code svg", q.get("ok") and q["format"] == "svg" and q["svg"].startswith("<svg xmlns=") and q["modules"] >= 21, q.get("modules"))
+    q = server.qr_code("hello", "h", 3, 0, "png")
+    check("qr_code png", q.get("ok") and len(base64.b64decode(q["png_base64"])) > 50 and q["error"] == "h", q.get("size"))
+    check("qr_code empty", server.qr_code("").get("ok") is False, "empty")
+    check("qr_code bad error", server.qr_code("x", "z").get("ok") is False, "error level")
+    check("qr_code bad format", server.qr_code("x", "m", 4, 2, "gif").get("ok") is False, "format")
+    check("qr_code too long", server.qr_code("a" * 3000).get("ok") is False, "long")
 
     print("test_units: all checks passed")
 
