@@ -84,7 +84,7 @@ def _payment_middleware():
 
 PROMO_DISCOVERY_LINE = "Launch promo: GET /v1/promo (POST calls free while open)."
 CONTACT_EMAIL = "ahrehdwls1@nate.com"
-API_VERSION = "1.0.2"
+API_VERSION = "1.0.3"
 
 app = FastAPI(title="KoreaCryptoX402", version=API_VERSION, description=DESCRIPTION,
               docs_url=None, redoc_url=None, openapi_url=None)
@@ -349,6 +349,11 @@ def _paid_handler(key: str):
 
 for _route in ROUTES:
     app.post(_route.path)(_paid_handler(_route.key))
+
+
+@app.get("/robots.txt", include_in_schema=False)
+async def robots_txt():
+    return PlainTextResponse("User-agent: *\nAllow: /\n\n# Agent-readable index: /llms.txt\n# Machine-readable spec: /openapi.json  / .well-known/x402\n")
 
 
 @app.get("/llms.txt")
