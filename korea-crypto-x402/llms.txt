@@ -31,4 +31,9 @@ Payment: x402 "exact" scheme, USDC on Base mainnet (eip155:8453). An unpaid POST
 - GET /v1/pricing — prices
 - GET /health — status
 
+## Discovery
+
+- OpenAPI (prices, schemas, x402 payment info): GET /openapi.json
+- Fan-out list for indexers: GET /.well-known/x402
+
 Definitions: premium_pct = korean_krw / usd_krw / global_usd - 1.
