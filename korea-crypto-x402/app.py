@@ -65,7 +65,7 @@ def _payment_middleware():
                 price=f"${cfg.prices[route.key]}",
                 network=cfg.network,
             )],
-            description=route.description,
+            description=route.description + " " + PROMO_DISCOVERY_LINE,
             mime_type="application/json",
             service_name=route.service_name,
             tags=route.tags,
@@ -82,8 +82,12 @@ def _payment_middleware():
     return PaymentMiddlewareASGI, routes, server
 
 
-app = FastAPI(title="KoreaCryptoX402", version="0.1.0", description=DESCRIPTION,
-              docs_url=None, redoc_url=None)
+PROMO_DISCOVERY_LINE = "Launch promo: GET /v1/promo (POST calls free while open)."
+CONTACT_EMAIL = "ahrehdwls1@nate.com"
+API_VERSION = "1.0.0"
+
+app = FastAPI(title="KoreaCryptoX402", version=API_VERSION, description=DESCRIPTION,
+              docs_url=None, redoc_url=None, openapi_url=None)
 
 _hits: dict[str, deque] = defaultdict(deque)
 
@@ -128,6 +132,80 @@ def _promo_state() -> dict:
     return {"active": active, "free_until": cfg.free_until or None,
             "remaining_seconds": max(0, int(cfg.free_until_ts - now)) if cfg.free_until_ts else 0,
             "note": PROMO_NOTE if active else None}
+
+
+def _base_url() -> str:
+    return (cfg.public_base_url or "https://korea-crypto-x402.onrender.com").rstrip("/")
+
+
+def _openapi_doc() -> dict:
+    """OpenAPI 3.1 with x402scan discovery metadata (x-payment-info)."""
+    promo = _promo_state()
+    info_desc = DESCRIPTION
+    if promo["active"]:
+        info_desc += (f" Launch promo active until {promo['free_until']}: POST calls are "
+                      "free without a payment header; see GET /v1/promo.")
+    paths = {
+        "/health": {"get": {"summary": "Service health and promo state",
+                              "responses": {"200": {"description": "OK"}}}},
+        "/v1/promo": {"get": {"summary": "Launch promo state and per-endpoint prices",
+                               "responses": {"200": {"description": "OK"}}}},
+        "/v1/pricing": {"get": {"summary": "Prices and payment network",
+                                 "responses": {"200": {"description": "OK"}}}},
+        "/v1/sample": {"get": {"summary": "Free sample: BTC Korea premium only",
+                                 "responses": {"200": {"description": "OK"}}}},
+        "/llms.txt": {"get": {"summary": "Plain-text guide for agents",
+                              "responses": {"200": {"description": "OK",
+                                                      "content": {"text/plain": {"schema": {"type": "string"}}}}}}},
+    }
+    for r in ROUTES:
+        op_desc = r.description
+        if promo["active"]:
+            op_desc += (f" Launch promo: free without payment until {promo['free_until']}; "
+                        "when it closes x402 payment resumes at the listed price.")
+        paths[r.path] = {"post": {
+            "summary": r.service_name,
+            "description": op_desc,
+            "tags": r.tags,
+            "requestBody": {"required": True, "content": {
+                "application/json": {"schema": r.input_schema}}},
+            "x-payment-info": {
+                "price": {"mode": "fixed", "currency": "USD",
+                          "amount": cfg.prices[r.key]},
+                "protocols": [{"x402": {}}],
+            },
+            "responses": {
+                "200": {"description": "JSON result", "content": {
+                    "application/json": {"schema": r.output_schema}}},
+                "402": {"description": "Payment Required (x402 quote in the Payment-Required header)"},
+            },
+        }}
+    return {
+        "openapi": "3.1.0",
+        "info": {"title": "KoreaCryptoX402", "version": API_VERSION,
+                 "description": info_desc,
+                 "contact": {"name": "KoreaCryptoX402", "email": CONTACT_EMAIL}},
+        "servers": [{"url": _base_url()}],
+        "x-discovery": {"ownershipProofs": [cfg.pay_to]},
+        "paths": paths,
+    }
+
+
+@app.get("/openapi.json", include_in_schema=False)
+async def openapi_json():
+    return JSONResponse(_openapi_doc())
+
+
+@app.get("/.well-known/x402", include_in_schema=False)
+async def well_known_x402():
+    base = _base_url()
+    return {"version": 1,
+            "resources": [base + r.path for r in ROUTES],
+            "ownershipProofs": [cfg.pay_to],
+            "instructions": ("All paid routes are POST with a JSON body and return HTTP 402 "
+                             "with a PAYMENT-REQUIRED header when unpaid. Prices and the "
+                             "current launch promo: GET /v1/promo. Free sample: GET /v1/sample. "
+                             "Guide: GET /llms.txt.")}
 
 
 class PromoMiddleware:
