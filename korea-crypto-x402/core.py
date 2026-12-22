@@ -11,6 +11,7 @@ can re-walk it. Nothing here is financial advice.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import re
 import time
@@ -42,6 +43,15 @@ def _get(url, timeout=8):
 
 def _now():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _map(fn, items, workers=8):
+    """Run per-item upstream calls (bithumb, global) concurrently, order kept."""
+    items = list(items)
+    if not items:
+        return []
+    with ThreadPoolExecutor(max_workers=min(workers, len(items))) as pool:
+        return list(pool.map(fn, items))
 
 
 def validate_coins(coins):
@@ -185,8 +195,7 @@ def korea_ticker(data=None):
                 for c in coins]
     else:
         rows = []
-        for c in coins:
-            d = bithumb_ticker(c)
+        for c, d in zip(coins, _map(bithumb_ticker, coins)):
             rows.append({"coin": c, **d} if d else {"coin": c, "error": "no KRW market on bithumb"})
     if not any("krw" in r for r in rows):
         raise UpstreamError("no requested coin has a KRW market on " + ex)
@@ -214,11 +223,15 @@ def kimchi_premium(data=None):
     except (urllib.error.URLError, ValueError, TimeoutError):
         up = {}
     rows = []
-    for c in coins:
+    # Per-coin Bithumb and global USD lookups run concurrently (10 coins: ~6s -> ~2s).
+    with ThreadPoolExecutor(max_workers=min(12, max(1, len(coins) * 2))) as pool:
+        b_futs = [pool.submit(bithumb_ticker, c) for c in coins]
+        g_futs = [pool.submit(global_usd, c) for c in coins]
+        bs = [f.result() for f in b_futs]
+        gs = [f.result() for f in g_futs]
+    for c, b, g in zip(coins, bs, gs):
         row = {"coin": c}
         u = up.get(c)
-        b = bithumb_ticker(c)
-        g = global_usd(c)
         if u:
             row["upbit_krw"] = u["krw"]
             row["upbit_change_24h_pct"] = u["change_24h_pct"]
