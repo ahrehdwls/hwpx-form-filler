@@ -64,3 +64,4 @@ FACILITATOR_PROVIDER=public X402_NETWORK=eip155:84532 \
 - If every source for a request fails, the call returns HTTP 502 `{"error":"upstream_unavailable"}` instead of a made-up number.
 - `upbit_vs_bithumb_pct = upbit_krw / bithumb_krw - 1`.
 - Not financial advice; nothing is stored or logged beyond an anonymous usage line (endpoint, paid/promo, price, network).
+- Hosted on Render's free instance: after idling it wakes in tens of seconds, so a first request can be slow. The x402 quote (GET or 402 response) comes first and warms it before a paid POST. Per-coin Bithumb and global lookups run concurrently (10 coins ~2 s warm).
