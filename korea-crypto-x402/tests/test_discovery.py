@@ -1,0 +1,64 @@
+"""Discovery endpoints: /openapi.json (x402scan format) and /.well-known/x402."""
+import os
+import unittest
+
+os.environ.update({
+    "FACILITATOR_PROVIDER": "public",
+    "X402_NETWORK": "eip155:84532",
+    "ALLOW_MAINNET": "false",
+    "X402_PAY_TO": "0x8b1DBde7f7b6f9A11227dc96Ad5d0C30baB59FF9",
+    "CDP_API_KEY_ID": "",
+    "CDP_API_KEY_SECRET": "",
+    "FREE_UNTIL": "2099-01-01T00:00:00Z",
+    "PUBLIC_BASE_URL": "https://korea-crypto-x402.onrender.com",
+})
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+import app as app_mod  # noqa: E402
+from catalog import ROUTES  # noqa: E402
+
+
+class TestDiscovery(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.client = TestClient(app_mod.app)
+
+    def test_openapi_paid_operations(self):
+        r = self.client.get("/openapi.json")
+        self.assertEqual(r.status_code, 200)
+        doc = r.json()
+        self.assertEqual(doc["info"]["contact"]["email"], "ahrehdwls1@nate.com")
+        for route in ROUTES:
+            op = doc["paths"][route.path]["post"]
+            info = op["x-payment-info"]
+            self.assertEqual(info["price"]["mode"], "fixed")
+            self.assertEqual(info["price"]["currency"], "USD")
+            self.assertEqual(info["price"]["amount"], app_mod.cfg.prices[route.key])
+            self.assertEqual(info["protocols"], [{"x402": {}}])
+            self.assertIn("402", op["responses"])
+            self.assertIn("requestBody", op)
+
+    def test_openapi_ownership_and_promo(self):
+        doc = self.client.get("/openapi.json").json()
+        self.assertEqual(doc["x-discovery"]["ownershipProofs"], [app_mod.cfg.pay_to])
+        self.assertIn("Launch promo", doc["paths"]["/v1/kimchi-premium"]["post"]["description"])
+        self.assertIn("/v1/sample", doc["paths"])
+
+    def test_well_known_x402(self):
+        r = self.client.get("/.well-known/x402")
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertEqual(body["version"], 1)
+        self.assertEqual(len(body["resources"]), len(ROUTES))
+        self.assertTrue(all(u.startswith("https://korea-crypto-x402.onrender.com/v1/")
+                            for u in body["resources"]))
+        self.assertEqual(body["ownershipProofs"], [app_mod.cfg.pay_to])
+
+    def test_paid_probe_still_402(self):
+        self.assertEqual(self.client.get("/v1/usdkrw").status_code, 402)
+        self.assertEqual(self.client.post("/v1/usdkrw", json={}).status_code, 200)
+
+
+if __name__ == "__main__":
+    unittest.main()
