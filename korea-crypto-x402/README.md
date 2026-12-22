@@ -37,6 +37,12 @@ curl -s -X POST https://korea-crypto-x402.onrender.com/v1/kimchi-premium \
   -H 'content-type: application/json' -d '{"coins":["BTC","ETH"]}'
 ```
 
+## Discovery (x402 directories)
+
+- `GET /openapi.json` — OpenAPI 3.1 with `x-payment-info` on every paid operation (fixed USD price, x402 protocol), a 402 response, contact email, and `x-discovery.ownershipProofs` with the receiving wallet. This is the format x402scan reads when you register the origin.
+- `GET /.well-known/x402` — minimal fan-out (`version: 1`, resource URLs, ownershipProofs) for indexers that support it.
+- Every 402 quote still carries the Bazaar discovery extension, and `GET`/`HEAD` on a paid path answers 402 (needed by directory probes).
+
 ## How payment works
 
 The paid routes are wrapped by the official x402 SDK (`x402` Python, FastAPI middleware) and settled through the Coinbase CDP facilitator on Base mainnet (`eip155:8453`). The route catalog (`catalog.py`) also declares Bazaar discovery metadata (input/output schemas, example) so the endpoint is discoverable by agents. Outside the promo window paid calls are always paid — there is no free quota — so probes get a real 402.
