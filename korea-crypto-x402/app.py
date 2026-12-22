@@ -84,7 +84,7 @@ def _payment_middleware():
 
 PROMO_DISCOVERY_LINE = "Launch promo: GET /v1/promo (POST calls free while open)."
 CONTACT_EMAIL = "ahrehdwls1@nate.com"
-API_VERSION = "1.0.1"
+API_VERSION = "1.0.2"
 
 app = FastAPI(title="KoreaCryptoX402", version=API_VERSION, description=DESCRIPTION,
               docs_url=None, redoc_url=None, openapi_url=None)
@@ -294,33 +294,54 @@ async def sample():
                     "with both Korean exchanges and the Upbit/Bithumb spread."}
 
 
+def _usage_extra(key: str, data: dict, result: dict, elapsed: float) -> dict:
+    """Small summary of what a call asked for, without logging the raw body."""
+    extra = {"ms": int(elapsed * 1000)}
+    rows = result.get("coins") if isinstance(result, dict) else None
+    if isinstance(rows, list):
+        extra["coins_req"] = len(data.get("coins") or []) or "default"
+        extra["coins_ok"] = sum(1 for r in rows if r.get("error") is None)
+        extra["coins_err"] = sum(1 for r in rows if r.get("error") is not None)
+    if key == "korea-ticker" and isinstance(data.get("exchange"), str):
+        extra["exchange"] = data["exchange"].lower()[:12]
+    return extra
+
+
 def _paid_handler(key: str):
     fn = TOOLS[key]
 
     async def handler(request: Request):
         # Reached after the x402 middleware settled payment, or free during the promo.
         free = bool(request.scope.get("x402_promo_free"))
+        t0 = time.perf_counter()
         data, error = await _read_json(request)
         if error:
+            _log_usage({"endpoint": key, "paid": False, "promo": False, "status": error.status_code,
+                        "network": cfg.network})
             return error
         try:
             result = fn(data)
         except ValueError as exc:
+            _log_usage({"endpoint": key, "paid": False, "promo": False, "status": 400,
+                        "network": cfg.network})
             return _bad(str(exc))
         except UpstreamError as exc:
+            _log_usage({"endpoint": key, "paid": False, "promo": False, "status": 502,
+                        "error": "upstream_unavailable", "network": cfg.network})
             return JSONResponse({"error": "upstream_unavailable", "detail": str(exc)},
                                 status_code=502)
+        extra = _usage_extra(key, data, result, time.perf_counter() - t0)
         if free:
             st = _promo_state()
             body = dict(result)
             body["promo"] = {"free": True, "free_until": st["free_until"],
                              "note": PROMO_NOTE}
             _log_usage({"endpoint": key, "paid": False, "promo": True,
-                        "price_usd": "0", "network": cfg.network})
+                        "price_usd": "0", "network": cfg.network, **extra})
             return JSONResponse(body, headers={"X-Promo-Active": "true",
                                                "X-Promo-Free-Until": st["free_until"] or ""})
         _log_usage({"endpoint": key, "paid": True, "price_usd": cfg.prices[key],
-                    "network": cfg.network})
+                    "network": cfg.network, **extra})
         return result
 
     return handler
