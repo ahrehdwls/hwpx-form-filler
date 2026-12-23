@@ -52,6 +52,19 @@ class TestUsdkrwFork(unittest.TestCase):
         self.assertEqual(fx["usd_krw"], 1348.0)
         self.assertEqual(fx["implied_vs_daily_pct"], round((1348.0 / 1337.54 - 1) * 100, 2))
         self.assertEqual(fx["implied_vs_daily_pct"], 0.78)
+        at = fx["implied_vs_daily_at"]
+        self.assertEqual(at["reference_set_at"], "t")
+        self.assertRegex(at["implied_read_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$")
+        self.assertNotIn("reference_next_update", at)
+
+
+    @mock.patch.object(core, "_get", side_effect=lambda url: {"rates": {"KRW": 1337.54}, "time_last_update_utc": "t",
+                                                             "time_next_update_utc": "n"})
+    @mock.patch.object(core, "upbit_ticker", side_effect=lambda cs: {"USDT": {"krw": 1348.0}})
+    def test_gap_carries_next_reference_time(self, *_):
+        fx = core.usdkrw_rate()
+        self.assertEqual(fx["daily_reference_next_update"], "n")
+        self.assertEqual(fx["implied_vs_daily_at"]["reference_next_update"], "n")
 
 
 class TestSnapshotStamps(unittest.TestCase):
