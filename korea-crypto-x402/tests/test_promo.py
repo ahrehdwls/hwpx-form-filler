@@ -93,3 +93,23 @@ class TestPromoWindow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestBadBodyLogging(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.client = TestClient(app_mod.app)
+
+    def test_400_usage_log_includes_detail(self):
+        import contextlib
+        import io
+        import json
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            r = self.client.post("/v1/korea-ticker", content="not json",
+                                 headers={"Content-Type": "application/json"})
+        self.assertEqual(r.status_code, 400)
+        usage = [json.loads(l) for l in buf.getvalue().splitlines() if l.startswith("{")]
+        self.assertTrue(usage, "no usage line logged")
+        self.assertEqual(usage[-1].get("status"), 400)
+        self.assertIn("JSON body required", usage[-1].get("detail") or "")
