@@ -152,10 +152,12 @@ def global_usd(coin):
 def usdkrw_rate():
     """USD/KRW: live implied rate from Upbit KRW-USDT plus a daily reference."""
     out = {}
+    t_implied = None
     try:
         u = upbit_ticker(["USDT"]).get("USDT")
         if u and u.get("krw", 0) > 0:
             out["usdt_krw_upbit"] = u["krw"]
+            t_implied = time.time()
     except (urllib.error.HTTPError, urllib.error.URLError, ValueError, TimeoutError):
         pass
     try:
@@ -164,21 +166,30 @@ def usdkrw_rate():
         if r:
             out["daily_reference_not_used_for_premium"] = round(float(r), 2)
             out["daily_reference_updated"] = j.get("time_last_update_utc")
+            nxt = j.get("time_next_update_utc")
+            if nxt:
+                out["daily_reference_next_update"] = nxt
     except (urllib.error.HTTPError, urllib.error.URLError, ValueError, KeyError, TimeoutError):
         pass
+    out["fetched_at"] = _iso(time.time())
     if "usdt_krw_upbit" in out and "daily_reference_not_used_for_premium" in out:
         d = out["daily_reference_not_used_for_premium"]
         if d:
             # How far the live implied rate sits from the daily reference, in percent.
-            # This is the FX fork the premium rests on; print it beside the premium.
+            # This is the FX fork the premium rests on; print it beside the premium,
+            # with its own at: the implied leg's read time against the day's reference.
             out["implied_vs_daily_pct"] = round((out["usdt_krw_upbit"] / d - 1) * 100, 2)
+            at = {"implied_read_at": _iso(t_implied) if t_implied else out["fetched_at"],
+                  "reference_set_at": out["daily_reference_updated"]}
+            if out.get("daily_reference_next_update"):
+                at["reference_next_update"] = out["daily_reference_next_update"]
+            out["implied_vs_daily_at"] = at
     if "usdt_krw_upbit" in out:
         out["usd_krw"] = out["usdt_krw_upbit"]
         out["source"] = "upbit KRW-USDT (live implied)"
     elif "daily_reference_not_used_for_premium" in out:
         out["usd_krw"] = out["daily_reference_not_used_for_premium"]
         out["source"] = "open.er-api daily reference"
-    out["fetched_at"] = _iso(time.time())
     return out
 
 
@@ -294,7 +305,7 @@ def kimchi_premium(data=None):
         unit = ("KRW for Korean venues, USD for global; premium_pct = korean_krw / usd_krw / global_usd - 1, "
                 "using usd_krw (live implied Upbit KRW-USDT when available) and never "
                 "fx.daily_reference_not_used_for_premium; fx.implied_vs_daily_pct = how far that implied rate sits "
-                "from the daily reference (the FX fork the premium rests on); fetched_at "
+                "from the daily reference (the FX fork the premium rests on; fx.implied_vs_daily_at names both clocks); fetched_at "
                 "(fx/upbit/bithumb/global) is when each leg was read, snapshot_skew_ms their max gap")
     return {
         "ok": True, "as_of": _now(), "usd_krw": rate, "fx": fx, "coins": rows,
