@@ -48,6 +48,8 @@ ROUTES: list[PaidRoute] = [
             "on Upbit and Bithumb read side by side with a global USD price (OKX, "
             "fallback Coinbase/CoinGecko), the USD/KRW rate implied by Upbit "
             "KRW-USDT, premium_pct per exchange, and the Upbit-vs-Bithumb spread. "
+            "fetched_at stamps when each venue leg (fx/upbit/bithumb/global) was "
+            "read and snapshot_skew_ms is the largest gap between them. "
             "For crypto traders and agents watching Korea. Public endpoints, no key, "
             "not financial advice."
         ),
@@ -60,11 +62,16 @@ ROUTES: list[PaidRoute] = [
                        "global_usd": 45047.8, "global_source": "okx:USDT",
                        "premium_pct_upbit": -0.04, "premium_pct_bithumb": 0.08,
                        "upbit_vs_bithumb_pct": -0.12}],
+            "fetched_at": {"fx": "2026-12-21T23:22:18.412Z", "upbit": "2026-12-21T23:22:18.905Z",
+                           "bithumb": {"BTC": "2026-12-21T23:22:19.204Z"},
+                           "global": {"BTC": "2026-12-21T23:22:19.633Z"}},
+            "snapshot_skew_ms": 1221,
         },
         output_schema=_obj({
             "ok": {"type": "boolean"}, "as_of": {"type": "string"},
             "usd_krw": {"type": "number"}, "fx": {"type": "object"},
             "coins": {"type": "array", "items": {"type": "object"}},
+            "fetched_at": {"type": "object"}, "snapshot_skew_ms": {"type": "integer"},
             "price_unit": {"type": "string"}, "note": {"type": "string"},
             "promo": {"type": "object"},
         }),
