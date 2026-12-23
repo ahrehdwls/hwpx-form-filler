@@ -20,7 +20,7 @@ Example (`/v1/kimchi-premium`, trimmed):
 
 ```json
 {"ok": true, "as_of": "2026-12-21T23:22:19Z", "usd_krw": 1357.0,
- "fx": {"usdt_krw_upbit": 1357.0, "daily_reference": 1342.24, "source": "upbit KRW-USDT (live implied)"},
+ "fx": {"usdt_krw_upbit": 1357.0, "daily_reference_not_used_for_premium": 1342.24, "source": "upbit KRW-USDT (live implied)"},
  "coins": [{"coin": "BTC", "upbit_krw": 61105000.0, "bithumb_krw": 61180000.0,
             "global_usd": 45047.8, "global_source": "okx:USDT",
             "premium_pct_upbit": -0.04, "premium_pct_bithumb": 0.08, "upbit_vs_bithumb_pct": -0.12}]}
@@ -63,5 +63,6 @@ FACILITATOR_PROVIDER=public X402_NETWORK=eip155:84532 \
 - A coin without a KRW market on a Korean exchange gets a per-row `error` instead of failing the whole call.
 - If every source for a request fails, the call returns HTTP 502 `{"error":"upstream_unavailable"}` instead of a made-up number.
 - `upbit_vs_bithumb_pct = upbit_krw / bithumb_krw - 1`.
+- `premium_pct` uses the live implied `usd_krw` (Upbit KRW-USDT) when it is available. `fx.daily_reference_not_used_for_premium` (open.er-api) is a fallback only: using it instead would move the BTC premium about thirtyfold, so it is named to stay out of the formula (renamed at v1.0.4 after Hanyun pointed this out).
 - Not financial advice; nothing is stored or logged beyond an anonymous usage line (endpoint, paid/promo, price, network, how many coins were requested and how many rows errored, elapsed ms). Request bodies, IPs and callers are not logged by the app.
 - Hosted on Render's free instance: after idling it wakes in tens of seconds, so a first request can be slow. The x402 quote (GET or 402 response) comes first and warms it before a paid POST. Per-coin Bithumb and global lookups run concurrently (10 coins ~1.7 s warm).
