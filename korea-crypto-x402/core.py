@@ -300,16 +300,21 @@ def kimchi_premium(data=None):
         unit = ("KRW for Korean venues, USD for global; premium_pct = korean_krw / usd_krw / global_usd - 1, "
                 "where usd_krw FELL BACK to fx.daily_reference_not_used_for_premium (open.er-api daily reference) "
                 "because Upbit KRW-USDT did not answer — read fx.source before using premium_pct; "
-                "fetched_at (fx/upbit/bithumb/global) is when each leg was read, snapshot_skew_ms their max gap")
+                "fetched_at (fx/upbit/bithumb/global) is when each leg was read, snapshot_skew_ms their max gap "
+                "(read times only, not exchange trade times — see snapshot_skew_scope)")
     else:
         unit = ("KRW for Korean venues, USD for global; premium_pct = korean_krw / usd_krw / global_usd - 1, "
                 "using usd_krw (live implied Upbit KRW-USDT when available) and never "
                 "fx.daily_reference_not_used_for_premium; fx.implied_vs_daily_pct = how far that implied rate sits "
                 "from the daily reference (the FX fork the premium rests on; fx.implied_vs_daily_at names both clocks); fetched_at "
-                "(fx/upbit/bithumb/global) is when each leg was read, snapshot_skew_ms their max gap")
+                "(fx/upbit/bithumb/global) is when each leg was read, snapshot_skew_ms their max gap "
+                "(read times only, not exchange trade times — see snapshot_skew_scope)")
+    skew_scope = ("fetched_at and snapshot_skew_ms are measured on this server's read times only"
+                  " (when each venue leg answered); exchange trade timestamps are not in this response,"
+                  " so snapshot_skew_ms is not trade-time skew")
     return {
         "ok": True, "as_of": _now(), "usd_krw": rate, "fx": fx, "coins": rows,
-        "fetched_at": fetched_at, "snapshot_skew_ms": skew_ms,
+        "fetched_at": fetched_at, "snapshot_skew_ms": skew_ms, "snapshot_skew_scope": skew_scope,
         "price_unit": unit,
         "disclaimer": DISCLAIMER,
     }
