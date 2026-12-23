@@ -155,6 +155,12 @@ def usdkrw_rate():
             out["daily_reference_updated"] = j.get("time_last_update_utc")
     except (urllib.error.HTTPError, urllib.error.URLError, ValueError, KeyError, TimeoutError):
         pass
+    if "usdt_krw_upbit" in out and "daily_reference_not_used_for_premium" in out:
+        d = out["daily_reference_not_used_for_premium"]
+        if d:
+            # How far the live implied rate sits from the daily reference, in percent.
+            # This is the FX fork the premium rests on; print it beside the premium.
+            out["implied_vs_daily_pct"] = round((out["usdt_krw_upbit"] / d - 1) * 100, 2)
     if "usdt_krw_upbit" in out:
         out["usd_krw"] = out["usdt_krw_upbit"]
         out["source"] = "upbit KRW-USDT (live implied)"
@@ -253,9 +259,18 @@ def kimchi_premium(data=None):
         rows.append(row)
     if all("error" in r for r in rows):
         raise UpstreamError("no data for any requested coin")
+    if fx.get("source", "").startswith("open.er-api"):
+        unit = ("KRW for Korean venues, USD for global; premium_pct = korean_krw / usd_krw / global_usd - 1, "
+                "where usd_krw FELL BACK to fx.daily_reference_not_used_for_premium (open.er-api daily reference) "
+                "because Upbit KRW-USDT did not answer — read fx.source before using premium_pct")
+    else:
+        unit = ("KRW for Korean venues, USD for global; premium_pct = korean_krw / usd_krw / global_usd - 1, "
+                "using usd_krw (live implied Upbit KRW-USDT when available) and never "
+                "fx.daily_reference_not_used_for_premium; fx.implied_vs_daily_pct = how far that implied rate sits "
+                "from the daily reference (the FX fork the premium rests on)")
     return {
         "ok": True, "as_of": _now(), "usd_krw": rate, "fx": fx, "coins": rows,
-        "price_unit": "KRW for Korean venues, USD for global; premium_pct = korean_krw / usd_krw / global_usd - 1, using usd_krw (live implied Upbit KRW-USDT when available) and never fx.daily_reference_not_used_for_premium",
+        "price_unit": unit,
         "disclaimer": DISCLAIMER,
     }
 
