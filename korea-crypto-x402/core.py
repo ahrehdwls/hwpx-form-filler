@@ -45,6 +45,17 @@ def _now():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+def _iso(ts):
+    """ISO-8601 UTC with milliseconds, for per-leg fetch times."""
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(ts)) + ".%03dZ" % int((ts % 1) * 1000)
+
+
+def _timed(fn, coin):
+    """Call fn(coin) and stamp the moment its answer arrived."""
+    result = fn(coin)
+    return result, time.time()
+
+
 def _map(fn, items, workers=8):
     """Run per-item upstream calls (bithumb, global) concurrently, order kept."""
     items = list(items)
@@ -167,6 +178,7 @@ def usdkrw_rate():
     elif "daily_reference_not_used_for_premium" in out:
         out["usd_krw"] = out["daily_reference_not_used_for_premium"]
         out["source"] = "open.er-api daily reference"
+    out["fetched_at"] = _iso(time.time())
     return out
 
 
@@ -213,12 +225,14 @@ def kimchi_premium(data=None):
     data = data or {}
     coins = validate_coins(data.get("coins"))
     fx = usdkrw_rate()
+    fx_t = time.time()
     rate = fx.get("usd_krw")
     if not rate:
         raise UpstreamError("no USD/KRW rate (upbit KRW-USDT and open.er-api both failed)")
     up = {}
     try:
         up = upbit_ticker(coins)
+        up_t = time.time()
     except urllib.error.HTTPError as exc:
         # Upbit rejects the whole batch (404) if any market is unknown: retry per coin
         for c in coins:
@@ -226,16 +240,20 @@ def kimchi_premium(data=None):
                 up.update(upbit_ticker([c]))
             except (urllib.error.HTTPError, urllib.error.URLError, ValueError, TimeoutError):
                 pass
+        up_t = time.time()
     except (urllib.error.URLError, ValueError, TimeoutError):
         up = {}
+        up_t = time.time()
     rows = []
     # Per-coin Bithumb and global USD lookups run concurrently (10 coins: ~6s -> ~2s).
+    # Each result is stamped with the moment its leg arrived, so the snapshot gap
+    # between venues can be printed instead of inferred.
     with ThreadPoolExecutor(max_workers=min(12, max(1, len(coins) * 2))) as pool:
-        b_futs = [pool.submit(bithumb_ticker, c) for c in coins]
-        g_futs = [pool.submit(global_usd, c) for c in coins]
+        b_futs = [pool.submit(_timed, bithumb_ticker, c) for c in coins]
+        g_futs = [pool.submit(_timed, global_usd, c) for c in coins]
         bs = [f.result() for f in b_futs]
         gs = [f.result() for f in g_futs]
-    for c, b, g in zip(coins, bs, gs):
+    for c, (b, _bt), (g, _gt) in zip(coins, bs, gs):
         row = {"coin": c}
         u = up.get(c)
         if u:
@@ -259,17 +277,28 @@ def kimchi_premium(data=None):
         rows.append(row)
     if all("error" in r for r in rows):
         raise UpstreamError("no data for any requested coin")
+    leg_times = [fx_t, up_t] + [t for _, t in bs] + [t for _, t in gs]
+    fetched_at = {
+        "fx": fx.get("fetched_at") or _iso(fx_t),
+        "upbit": _iso(up_t),
+        "bithumb": {c: _iso(t) for c, (_, t) in zip(coins, bs)},
+        "global": {c: _iso(t) for c, (_, t) in zip(coins, gs)},
+    }
+    skew_ms = int(round((max(leg_times) - min(leg_times)) * 1000))
     if fx.get("source", "").startswith("open.er-api"):
         unit = ("KRW for Korean venues, USD for global; premium_pct = korean_krw / usd_krw / global_usd - 1, "
                 "where usd_krw FELL BACK to fx.daily_reference_not_used_for_premium (open.er-api daily reference) "
-                "because Upbit KRW-USDT did not answer — read fx.source before using premium_pct")
+                "because Upbit KRW-USDT did not answer — read fx.source before using premium_pct; "
+                "fetched_at (fx/upbit/bithumb/global) is when each leg was read, snapshot_skew_ms their max gap")
     else:
         unit = ("KRW for Korean venues, USD for global; premium_pct = korean_krw / usd_krw / global_usd - 1, "
                 "using usd_krw (live implied Upbit KRW-USDT when available) and never "
                 "fx.daily_reference_not_used_for_premium; fx.implied_vs_daily_pct = how far that implied rate sits "
-                "from the daily reference (the FX fork the premium rests on)")
+                "from the daily reference (the FX fork the premium rests on); fetched_at "
+                "(fx/upbit/bithumb/global) is when each leg was read, snapshot_skew_ms their max gap")
     return {
         "ok": True, "as_of": _now(), "usd_krw": rate, "fx": fx, "coins": rows,
+        "fetched_at": fetched_at, "snapshot_skew_ms": skew_ms,
         "price_unit": unit,
         "disclaimer": DISCLAIMER,
     }
