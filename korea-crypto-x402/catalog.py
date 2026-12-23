@@ -49,7 +49,8 @@ ROUTES: list[PaidRoute] = [
             "fallback Coinbase/CoinGecko), the USD/KRW rate implied by Upbit "
             "KRW-USDT, premium_pct per exchange, and the Upbit-vs-Bithumb spread. "
             "fetched_at stamps when each venue leg (fx/upbit/bithumb/global) was "
-            "read and snapshot_skew_ms is the largest gap between them. "
+            "read and snapshot_skew_ms is the largest gap between them (read times "
+            "only, not exchange trade times; snapshot_skew_scope says so beside it). "
             "For crypto traders and agents watching Korea. Public endpoints, no key, "
             "not financial advice."
         ),
@@ -66,12 +67,14 @@ ROUTES: list[PaidRoute] = [
                            "bithumb": {"BTC": "2026-12-21T23:22:19.204Z"},
                            "global": {"BTC": "2026-12-21T23:22:19.633Z"}},
             "snapshot_skew_ms": 1221,
+            "snapshot_skew_scope": "fetched_at and snapshot_skew_ms are measured on this server's read times only (when each venue leg answered); exchange trade timestamps are not in this response, so snapshot_skew_ms is not trade-time skew",
         },
         output_schema=_obj({
             "ok": {"type": "boolean"}, "as_of": {"type": "string"},
             "usd_krw": {"type": "number"}, "fx": {"type": "object"},
             "coins": {"type": "array", "items": {"type": "object"}},
             "fetched_at": {"type": "object"}, "snapshot_skew_ms": {"type": "integer"},
+            "snapshot_skew_scope": {"type": "string"},
             "price_unit": {"type": "string"}, "note": {"type": "string"},
             "promo": {"type": "object"},
         }),
