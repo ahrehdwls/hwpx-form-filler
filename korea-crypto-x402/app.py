@@ -84,7 +84,7 @@ def _payment_middleware():
 
 PROMO_DISCOVERY_LINE = "Launch promo: GET /v1/promo (POST calls free while open)."
 CONTACT_EMAIL = "ahrehdwls1@nate.com"
-API_VERSION = "1.0.8"
+API_VERSION = "1.0.9"
 
 app = FastAPI(title="KoreaCryptoX402", version=API_VERSION, description=DESCRIPTION,
               docs_url=None, redoc_url=None, openapi_url=None)
@@ -316,14 +316,18 @@ def _paid_handler(key: str):
         t0 = time.perf_counter()
         data, error = await _read_json(request)
         if error:
+            try:
+                detail = json.loads(error.body).get("detail")
+            except Exception:
+                detail = None
             _log_usage({"endpoint": key, "paid": False, "promo": False, "status": error.status_code,
-                        "network": cfg.network})
+                        "detail": detail, "network": cfg.network})
             return error
         try:
             result = fn(data)
         except ValueError as exc:
             _log_usage({"endpoint": key, "paid": False, "promo": False, "status": 400,
-                        "network": cfg.network})
+                        "detail": str(exc)[:300], "network": cfg.network})
             return _bad(str(exc))
         except UpstreamError as exc:
             _log_usage({"endpoint": key, "paid": False, "promo": False, "status": 502,
