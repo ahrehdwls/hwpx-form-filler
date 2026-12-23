@@ -82,6 +82,9 @@ class TestSnapshotStamps(unittest.TestCase):
         self.assertEqual(set(fa["global"]), {"BTC", "ETH"})
         self.assertGreaterEqual(r["snapshot_skew_ms"], 0)
         self.assertLess(r["snapshot_skew_ms"], 60000)
+        self.assertIn("read times only", r["snapshot_skew_scope"])
+        self.assertIn("not trade-time skew", r["snapshot_skew_scope"])
+        self.assertIn("snapshot_skew_scope", r["price_unit"])
 
 
 class TestKoreaTicker(unittest.TestCase):
