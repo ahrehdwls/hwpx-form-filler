@@ -108,8 +108,9 @@ ROUTES: list[PaidRoute] = [
             "USD/KRW rate for crypto maths: the live implied USD/KRW from Upbit "
             "KRW-USDT, with the daily reference rate from open.er-api.com (labelled "
             "daily_reference_not_used_for_premium: it is a fallback only and never "
-            "feeds premium_pct), its update time, and implied_vs_daily_pct (how far the live "
-            "implied rate sits from the daily reference — the FX fork the premium rests on). "
+            "feeds premium_pct), its update and next-update times, implied_vs_daily_pct (how far the live "
+            "implied rate sits from the daily reference — the FX fork the premium rests on) and "
+            "implied_vs_daily_at (the read time of the implied leg against the reference's set time). "
             "Cheap single number for agents converting KRW amounts."
         ),
         tags=["crypto", "korea", "fx", "usdkrw", "exchange-rate"],
@@ -119,7 +120,11 @@ ROUTES: list[PaidRoute] = [
             "ok": True, "as_of": "2026-12-21T23:22:19Z", "usd_krw": 1357.0,
             "fx": {"usdt_krw_upbit": 1357.0, "daily_reference_not_used_for_premium": 1342.24,
                    "daily_reference_updated": "Mon, 21 Dec 2026 00:02:31 +0000",
+                   "daily_reference_next_update": "Tue, 22 Dec 2026 00:14:21 +0000",
                    "implied_vs_daily_pct": 1.1,
+                   "implied_vs_daily_at": {"implied_read_at": "2026-12-21T23:22:19.120Z",
+                                           "reference_set_at": "Mon, 21 Dec 2026 00:02:31 +0000",
+                                           "reference_next_update": "Tue, 22 Dec 2026 00:14:21 +0000"},
                    "usd_krw": 1357.0, "source": "upbit KRW-USDT (live implied)"},
         },
         output_schema=_obj({
