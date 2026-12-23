@@ -99,15 +99,16 @@ ROUTES: list[PaidRoute] = [
         service_name="USD/KRW (Upbit KRW-USDT)", default_price_usd="0.001",
         description=(
             "USD/KRW rate for crypto maths: the live implied USD/KRW from Upbit "
-            "KRW-USDT, with the daily reference rate from open.er-api.com and its "
-            "update time. Cheap single number for agents converting KRW amounts."
+            "KRW-USDT, with the daily reference rate from open.er-api.com (labelled "
+            "daily_reference_not_used_for_premium: it is a fallback only and never "
+            "feeds premium_pct) and its update time. Cheap single number for agents converting KRW amounts."
         ),
         tags=["crypto", "korea", "fx", "usdkrw", "exchange-rate"],
         example_input={},
         input_schema=_obj({}),
         output_example={
             "ok": True, "as_of": "2026-12-21T23:22:19Z", "usd_krw": 1357.0,
-            "fx": {"usdt_krw_upbit": 1357.0, "daily_reference": 1342.24,
+            "fx": {"usdt_krw_upbit": 1357.0, "daily_reference_not_used_for_premium": 1342.24,
                    "daily_reference_updated": "Mon, 21 Dec 2026 00:02:31 +0000",
                    "usd_krw": 1357.0, "source": "upbit KRW-USDT (live implied)"},
         },
