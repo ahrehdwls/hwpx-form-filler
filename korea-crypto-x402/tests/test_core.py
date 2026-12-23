@@ -54,6 +54,23 @@ class TestUsdkrwFork(unittest.TestCase):
         self.assertEqual(fx["implied_vs_daily_pct"], 0.78)
 
 
+class TestSnapshotStamps(unittest.TestCase):
+    @mock.patch.object(core, "global_usd", side_effect=lambda c: {"usd": 100.0, "source": "okx:USDT"})
+    @mock.patch.object(core, "bithumb_ticker", side_effect=lambda c: {"krw": 139000.0, "change_24h_pct": 1.0})
+    @mock.patch.object(core, "upbit_ticker", side_effect=lambda cs: {c: {"krw": 140000.0, "change_24h_pct": 2.0} for c in cs})
+    @mock.patch.object(core, "usdkrw_rate", side_effect=lambda: {"usd_krw": 1350.0, "source": "test",
+                                                                  "fetched_at": "2026-12-23T05:00:00.000Z"})
+    def test_fetched_at_shape(self, *_):
+        r = core.kimchi_premium({"coins": ["BTC", "ETH"]})
+        fa = r["fetched_at"]
+        self.assertEqual(fa["fx"], "2026-12-23T05:00:00.000Z")
+        self.assertRegex(fa["upbit"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$")
+        self.assertEqual(set(fa["bithumb"]), {"BTC", "ETH"})
+        self.assertEqual(set(fa["global"]), {"BTC", "ETH"})
+        self.assertGreaterEqual(r["snapshot_skew_ms"], 0)
+        self.assertLess(r["snapshot_skew_ms"], 60000)
+
+
 class TestKoreaTicker(unittest.TestCase):
     def test_bad_exchange(self):
         with self.assertRaises(ValueError):
