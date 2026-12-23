@@ -151,15 +151,15 @@ def usdkrw_rate():
         j = _get("https://open.er-api.com/v6/latest/USD")
         r = (j.get("rates") or {}).get("KRW")
         if r:
-            out["daily_reference"] = round(float(r), 2)
+            out["daily_reference_not_used_for_premium"] = round(float(r), 2)
             out["daily_reference_updated"] = j.get("time_last_update_utc")
     except (urllib.error.HTTPError, urllib.error.URLError, ValueError, KeyError, TimeoutError):
         pass
     if "usdt_krw_upbit" in out:
         out["usd_krw"] = out["usdt_krw_upbit"]
         out["source"] = "upbit KRW-USDT (live implied)"
-    elif "daily_reference" in out:
-        out["usd_krw"] = out["daily_reference"]
+    elif "daily_reference_not_used_for_premium" in out:
+        out["usd_krw"] = out["daily_reference_not_used_for_premium"]
         out["source"] = "open.er-api daily reference"
     return out
 
@@ -255,7 +255,7 @@ def kimchi_premium(data=None):
         raise UpstreamError("no data for any requested coin")
     return {
         "ok": True, "as_of": _now(), "usd_krw": rate, "fx": fx, "coins": rows,
-        "price_unit": "KRW for Korean venues, USD for global; premium_pct = korean_krw / usd_krw / global_usd - 1",
+        "price_unit": "KRW for Korean venues, USD for global; premium_pct = korean_krw / usd_krw / global_usd - 1, using usd_krw (live implied Upbit KRW-USDT when available) and never fx.daily_reference_not_used_for_premium",
         "disclaimer": DISCLAIMER,
     }
 
