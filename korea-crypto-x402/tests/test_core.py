@@ -35,6 +35,24 @@ class TestKimchi(unittest.TestCase):
         with self.assertRaises(core.UpstreamError):
             core.kimchi_premium({"coins": ["BTC"]})
 
+    @mock.patch.object(core, "global_usd", side_effect=lambda c: {"usd": 100.0, "source": "okx:USDT"})
+    @mock.patch.object(core, "bithumb_ticker", side_effect=lambda c: {"krw": 139000.0, "change_24h_pct": 1.0})
+    @mock.patch.object(core, "upbit_ticker", side_effect=lambda cs: {c: {"krw": 140000.0, "change_24h_pct": 2.0} for c in cs})
+    @mock.patch.object(core, "usdkrw_rate", side_effect=lambda: {"usd_krw": 1337.54, "source": "open.er-api daily reference"})
+    def test_fallback_price_unit_says_so(self, *_):
+        r = core.kimchi_premium({"coins": ["BTC"]})
+        self.assertIn("FELL BACK", r["price_unit"])
+
+
+class TestUsdkrwFork(unittest.TestCase):
+    @mock.patch.object(core, "_get", side_effect=lambda url: {"rates": {"KRW": 1337.54}, "time_last_update_utc": "t"})
+    @mock.patch.object(core, "upbit_ticker", side_effect=lambda cs: {"USDT": {"krw": 1348.0}})
+    def test_implied_vs_daily_pct(self, *_):
+        fx = core.usdkrw_rate()
+        self.assertEqual(fx["usd_krw"], 1348.0)
+        self.assertEqual(fx["implied_vs_daily_pct"], round((1348.0 / 1337.54 - 1) * 100, 2))
+        self.assertEqual(fx["implied_vs_daily_pct"], 0.78)
+
 
 class TestKoreaTicker(unittest.TestCase):
     def test_bad_exchange(self):
