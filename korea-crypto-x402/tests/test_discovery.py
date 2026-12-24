@@ -52,6 +52,11 @@ class TestDiscovery(unittest.TestCase):
             self.assertEqual(doc["paths"][path]["get"].get("security"), [])
             self.assertNotIn("x-payment-info", doc["paths"][path]["get"])
 
+    def test_health_reports_version(self):
+        r = self.client.get("/health")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["version"], app_mod.API_VERSION)
+
     def test_true402_service_manifest_and_favicon(self):
         r = self.client.get("/.well-known/x402-service.json")
         self.assertEqual(r.status_code, 200)
