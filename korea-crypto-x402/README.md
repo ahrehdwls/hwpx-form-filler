@@ -41,9 +41,10 @@ curl -s -X POST https://korea-crypto-x402.onrender.com/v1/kimchi-premium \
 
 - `GET /openapi.json` — OpenAPI 3.1 with `x-payment-info` on every paid operation (fixed USD price, x402 protocol), a 402 response, contact email, `info.x-guidance`, `security: []` on the free GET operations, and `x-discovery.ownershipProofs` with the receiving wallet. This is the format x402scan reads when you register the origin.
 - `GET /.well-known/x402` — minimal fan-out (`version: 1`, resource URLs, ownershipProofs) for indexers that support it.
+- `GET /.well-known/x402.json` — V2 discovery manifest (Cleared Index and similar crawlers): operator, protocols, payment wallet/network, resources with path/method/price/description/tags, disclosure and live promo state.
 - `GET /.well-known/x402-service.json` — single-service manifest (x402 1.0) that true402 and similar registries fetch: name, description, capabilities, base price, payout wallet and the kimchi-premium endpoint.
 - `GET /favicon.ico` — 32/64 px icon (white ₩ on green) for directory enrichment.
-- Current version 1.0.10 (2026-12-24): added `info.x-guidance`, `security: []` on free operations, the x402-service.json manifest and the favicon. Data, prices and behavior unchanged.
+- Current version 1.0.11 (2026-12-24): added `/.well-known/x402.json` V2 manifest. Data, prices and behavior unchanged. 1.0.10 added `info.x-guidance`, `security: []` on free operations, the x402-service.json manifest and the favicon.
 - Every 402 quote still carries the Bazaar discovery extension, and `GET`/`HEAD` on a paid path answers 402 (needed by directory probes).
 
 ## How payment works
