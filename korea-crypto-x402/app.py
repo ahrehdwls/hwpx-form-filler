@@ -84,7 +84,7 @@ def _payment_middleware():
 
 PROMO_DISCOVERY_LINE = "Launch promo: GET /v1/promo (POST calls free while open)."
 CONTACT_EMAIL = "ahrehdwls1@nate.com"
-API_VERSION = "1.0.11"
+API_VERSION = "1.0.12"
 
 app = FastAPI(title="KoreaCryptoX402", version=API_VERSION, description=DESCRIPTION,
               docs_url=None, redoc_url=None, openapi_url=None)
@@ -347,8 +347,8 @@ async def _read_json(request: Request):
 @app.get("/")
 @app.get("/health")
 async def health():
-    return {"service": "KoreaCryptoX402", "status": "ok", "network": cfg.network,
-            "facilitator": cfg.facilitator_provider,
+    return {"service": "KoreaCryptoX402", "version": API_VERSION, "status": "ok",
+            "network": cfg.network, "facilitator": cfg.facilitator_provider,
             "paid_endpoints": {r.path: cfg.prices[r.key] for r in ROUTES},
             "promo": _promo_state()}
 
@@ -385,7 +385,7 @@ async def sample():
     except UpstreamError as exc:
         return JSONResponse({"error": "upstream_unavailable", "detail": str(exc)}, status_code=502)
     c = r["coins"][0]
-    return {"sample": True, "as_of": r["as_of"], "usd_krw": r["usd_krw"], "BTC": c,
+    return {"sample": True, "version": API_VERSION, "as_of": r["as_of"], "usd_krw": r["usd_krw"], "BTC": c,
             "note": "Free sample, BTC only. Paid POST /v1/kimchi-premium takes up to 20 coins "
                     "with both Korean exchanges and the Upbit/Bithumb spread."}
 
@@ -430,6 +430,7 @@ def _paid_handler(key: str):
                         "error": "upstream_unavailable", "network": cfg.network})
             return JSONResponse({"error": "upstream_unavailable", "detail": str(exc)},
                                 status_code=502)
+        result = {"version": API_VERSION, **result}
         extra = _usage_extra(key, data, result, time.perf_counter() - t0)
         if free:
             st = _promo_state()
