@@ -250,6 +250,60 @@ async def well_known_x402():
                              "Guide: GET /llms.txt.")}
 
 
+@app.get("/.well-known/x402.json", include_in_schema=False)
+async def well_known_x402_json():
+    """V2 discovery manifest read by Cleared Index and similar crawlers."""
+    promo = _promo_state()
+    resources = [{
+        "name": r.service_name,
+        "path": r.path,
+        "method": "POST",
+        "price": "$" + cfg.prices[r.key],
+        "description": r.description,
+        "tags": r.tags,
+        "input": r.example_input,
+    } for r in ROUTES]
+    resources.append({
+        "name": "Sample preview",
+        "path": "/v1/sample",
+        "method": "GET",
+        "price": "$0.00",
+        "description": "Free, rate-limited one-coin preview of the kimchi premium payload.",
+        "tags": ["crypto", "korea", "kimchi-premium", "sample", "free"],
+    })
+    resources.append({
+        "name": "Promo status",
+        "path": "/v1/promo",
+        "method": "GET",
+        "price": "$0.00",
+        "description": "Current launch promo status: free_until, active, remaining_seconds.",
+        "tags": ["x402", "promo", "free"],
+    })
+    return {
+        "name": "KoreaCryptoX402",
+        "operator": "rium",
+        "description": ("Live Korean crypto data over x402 on Base: kimchi premium "
+                        "(Upbit & Bithumb KRW vs global USD, implied USD/KRW), KRW "
+                        "tickers, USD/KRW. Public exchange endpoints, no key, nothing "
+                        "stored; not financial advice."),
+        "version": "1.0",
+        "protocols": ["x402"],
+        "primaryResource": ROUTES_BY_KEY["kimchi-premium"].path,
+        "wellKnownAliases": ["/.well-known/x402.json", "/.well-known/x402",
+                             "/.well-known/x402-service.json"],
+        "payment": {"currency": "USDC", "network": cfg.network, "network_name": "Base",
+                    "address": cfg.pay_to},
+        "disclosure": ("All values are read live from public exchange endpoints at request "
+                       "time and stamped with fetched_at; missing legs are reported as "
+                       "FELL BACK or null, never invented. Not financial advice."),
+        "promo": {"active": promo["active"],
+                  "free_until": promo.get("free_until"),
+                  "note": ("Launch promo: unpaid POST calls to the paid endpoints are free "
+                           "until free_until; GET probes still receive HTTP 402.")},
+        "resources": resources,
+    }
+
+
 class PromoMiddleware:
     """While the free window is open, send unpaid POSTs on paid paths to the
     plain FastAPI app (flag x402_promo_free=True) instead of the x402 payment
