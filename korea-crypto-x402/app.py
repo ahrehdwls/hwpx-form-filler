@@ -225,12 +225,9 @@ async def well_known_x402_service():
     return {
         "x402": "1.0",
         "name": "KoreaCryptoX402",
-        "description": ("Korean crypto market data over x402 on Base: live kimchi premium "
-                        "(Upbit and Bithumb KRW prices vs global USD, implied USD/KRW), KRW "
-                        "tickers on one exchange, and USD/KRW from KRW-USDT. Three POST "
-                        "endpoints, no API key: /v1/kimchi-premium $0.005, /v1/korea-ticker "
-                        "$0.003, /v1/usdkrw $0.001. Launch promo: POST calls free until "
-                        "2027-01-05T00:00:00Z. Free sample at GET /v1/sample."),
+        "description": ("Korean crypto over x402 on Base: live kimchi premium (Upbit & "
+                        "Bithumb KRW vs global USD, implied USD/KRW), KRW tickers, USD/KRW. "
+                        "No API key. Free promo until 2027-01-05."),
         "capabilities": ["crypto", "korea", "kimchi-premium", "upbit", "bithumb",
                          "krw-ticker", "usd-krw", "x402"],
         "pricing": {"currency": "USDC", "base": cfg.prices[ROUTES_BY_KEY["kimchi-premium"].key],
