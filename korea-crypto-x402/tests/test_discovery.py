@@ -61,6 +61,7 @@ class TestDiscovery(unittest.TestCase):
         self.assertEqual(m["pricing"]["base"], app_mod.cfg.prices["kimchi-premium"])
         self.assertEqual(m["payment"]["address"], app_mod.cfg.pay_to)
         self.assertEqual(m["endpoint"], "https://korea-crypto-x402.onrender.com/v1/kimchi-premium")
+        self.assertLessEqual(len(m["description"]), 256)
         f = self.client.get("/favicon.ico")
         self.assertEqual(f.status_code, 200)
         self.assertEqual(f.headers["content-type"], "image/x-icon")
