@@ -67,6 +67,7 @@ class TestPromoWindow(unittest.TestCase):
     def test_free_post_during_promo(self):
         r = self.client.post("/v1/kimchi-premium", json={"coins": ["BTC"]})
         self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["version"], app_mod.API_VERSION)
         self.assertTrue(r.json()["promo"]["free"])
         self.assertEqual(r.headers["x-promo-active"], "true")
         self.assertEqual(r.headers["x-promo-free-until"], "2099-01-01T00:00:00Z")
