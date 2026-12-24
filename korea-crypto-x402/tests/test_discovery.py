@@ -44,6 +44,26 @@ class TestDiscovery(unittest.TestCase):
         self.assertEqual(doc["x-discovery"]["ownershipProofs"], [app_mod.cfg.pay_to])
         self.assertIn("Launch promo", doc["paths"]["/v1/kimchi-premium"]["post"]["description"])
         self.assertIn("/v1/sample", doc["paths"])
+        self.assertTrue(doc["info"]["x-guidance"].startswith("Korean crypto market data over x402"))
+
+    def test_openapi_free_ops_marked_no_security(self):
+        doc = self.client.get("/openapi.json").json()
+        for path in ("/health", "/v1/promo", "/v1/pricing", "/v1/sample", "/llms.txt"):
+            self.assertEqual(doc["paths"][path]["get"].get("security"), [])
+            self.assertNotIn("x-payment-info", doc["paths"][path]["get"])
+
+    def test_true402_service_manifest_and_favicon(self):
+        r = self.client.get("/.well-known/x402-service.json")
+        self.assertEqual(r.status_code, 200)
+        m = r.json()
+        self.assertEqual(m["x402"], "1.0")
+        self.assertEqual(m["pricing"]["currency"], "USDC")
+        self.assertEqual(m["pricing"]["base"], app_mod.cfg.prices["kimchi-premium"])
+        self.assertEqual(m["payment"]["address"], app_mod.cfg.pay_to)
+        self.assertEqual(m["endpoint"], "https://korea-crypto-x402.onrender.com/v1/kimchi-premium")
+        f = self.client.get("/favicon.ico")
+        self.assertEqual(f.status_code, 200)
+        self.assertEqual(f.headers["content-type"], "image/x-icon")
 
     def test_well_known_x402(self):
         r = self.client.get("/.well-known/x402")
