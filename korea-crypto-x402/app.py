@@ -23,7 +23,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
 from catalog import ROUTES, ROUTES_BY_KEY
 from config import DESCRIPTION, Config, load_config
@@ -84,7 +84,7 @@ def _payment_middleware():
 
 PROMO_DISCOVERY_LINE = "Launch promo: GET /v1/promo (POST calls free while open)."
 CONTACT_EMAIL = "ahrehdwls1@nate.com"
-API_VERSION = "1.0.9"
+API_VERSION = "1.0.10"
 
 app = FastAPI(title="KoreaCryptoX402", version=API_VERSION, description=DESCRIPTION,
               docs_url=None, redoc_url=None, openapi_url=None)
@@ -145,19 +145,25 @@ def _openapi_doc() -> dict:
     if promo["active"]:
         info_desc += (f" Launch promo active until {promo['free_until']}: POST calls are "
                       "free without a payment header; see GET /v1/promo.")
-    paths = {
+    free_ops = {
         "/health": {"get": {"summary": "Service health and promo state",
+                              "security": [],
                               "responses": {"200": {"description": "OK"}}}},
         "/v1/promo": {"get": {"summary": "Launch promo state and per-endpoint prices",
+                               "security": [],
                                "responses": {"200": {"description": "OK"}}}},
         "/v1/pricing": {"get": {"summary": "Prices and payment network",
+                                 "security": [],
                                  "responses": {"200": {"description": "OK"}}}},
         "/v1/sample": {"get": {"summary": "Free sample: BTC Korea premium only",
+                                 "security": [],
                                  "responses": {"200": {"description": "OK"}}}},
         "/llms.txt": {"get": {"summary": "Plain-text guide for agents",
+                              "security": [],
                               "responses": {"200": {"description": "OK",
                                                       "content": {"text/plain": {"schema": {"type": "string"}}}}}}},
     }
+    paths = dict(free_ops)
     for r in ROUTES:
         op_desc = r.description
         if promo["active"]:
@@ -180,10 +186,18 @@ def _openapi_doc() -> dict:
                 "402": {"description": "Payment Required (x402 quote in the Payment-Required header)"},
             },
         }}
+    guidance = ("Korean crypto market data over x402. POST /v1/kimchi-premium for the Korea "
+                "premium (Upbit and Bithumb KRW vs global USD, implied USD/KRW), POST "
+                "/v1/korea-ticker for KRW tickers on one exchange, POST /v1/usdkrw for the "
+                "USD/KRW rate implied by KRW-USDT. USDC on Base, pay per call, no API key. "
+                "Free sample: GET /v1/sample. Prices and promo state: GET /v1/promo. Guide: "
+                "GET /llms.txt. During the launch promo unpaid POST calls return 200; GET/HEAD "
+                "probes on paid routes return the usual 402 quote.")
     return {
         "openapi": "3.1.0",
         "info": {"title": "KoreaCryptoX402", "version": API_VERSION,
                  "description": info_desc,
+                 "x-guidance": guidance,
                  "contact": {"name": "KoreaCryptoX402", "email": CONTACT_EMAIL}},
         "servers": [{"url": _base_url()}],
         "x-discovery": {"ownershipProofs": [cfg.pay_to]},
@@ -194,6 +208,37 @@ def _openapi_doc() -> dict:
 @app.get("/openapi.json", include_in_schema=False)
 async def openapi_json():
     return JSONResponse(_openapi_doc())
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon():
+    path = BASE / "favicon.ico"
+    if not path.exists():
+        return JSONResponse({"detail": "Not Found"}, status_code=404)
+    return Response(content=path.read_bytes(), media_type="image/x-icon",
+                    headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/.well-known/x402-service.json", include_in_schema=False)
+async def well_known_x402_service():
+    base = _base_url()
+    return {
+        "x402": "1.0",
+        "name": "KoreaCryptoX402",
+        "description": ("Korean crypto market data over x402 on Base: live kimchi premium "
+                        "(Upbit and Bithumb KRW prices vs global USD, implied USD/KRW), KRW "
+                        "tickers on one exchange, and USD/KRW from KRW-USDT. Three POST "
+                        "endpoints, no API key: /v1/kimchi-premium $0.005, /v1/korea-ticker "
+                        "$0.003, /v1/usdkrw $0.001. Launch promo: POST calls free until "
+                        "2027-01-05T00:00:00Z. Free sample at GET /v1/sample."),
+        "capabilities": ["crypto", "korea", "kimchi-premium", "upbit", "bithumb",
+                         "krw-ticker", "usd-krw", "x402"],
+        "pricing": {"currency": "USDC", "base": cfg.prices[ROUTES_BY_KEY["kimchi-premium"].key],
+                    "unit": "request"},
+        "payment": {"address": cfg.pay_to, "chain": "base",
+                    "facilitator": "https://api.cdp.coinbase.com/platform/v2/x402"},
+        "endpoint": base + ROUTES_BY_KEY["kimchi-premium"].path,
+    }
 
 
 @app.get("/.well-known/x402", include_in_schema=False)
