@@ -76,6 +76,24 @@ class TestDiscovery(unittest.TestCase):
                             for u in body["resources"]))
         self.assertEqual(body["ownershipProofs"], [app_mod.cfg.pay_to])
 
+    def test_well_known_x402_json(self):
+        r = self.client.get("/.well-known/x402.json")
+        self.assertEqual(r.status_code, 200)
+        m = r.json()
+        self.assertEqual(m["protocols"], ["x402"])
+        self.assertEqual(m["payment"]["address"], app_mod.cfg.pay_to)
+        self.assertEqual(m["payment"]["network"], app_mod.cfg.network)
+        self.assertEqual(m["primaryResource"], "/v1/kimchi-premium")
+        by_path = {x["path"]: x for x in m["resources"]}
+        for route in ROUTES:
+            item = by_path[route.path]
+            self.assertEqual(item["method"], "POST")
+            self.assertEqual(item["price"], "$" + app_mod.cfg.prices[route.key])
+            self.assertTrue(item["description"])
+        self.assertEqual(by_path["/v1/sample"]["price"], "$0.00")
+        self.assertIn("disclosure", m)
+        self.assertIn("promo", m)
+
     def test_paid_probe_still_402(self):
         self.assertEqual(self.client.get("/v1/usdkrw").status_code, 402)
         self.assertEqual(self.client.post("/v1/usdkrw", json={}).status_code, 200)
