@@ -134,8 +134,9 @@ Set `HWPX_MCP_TRANSPORT=streamable-http` (or `PORT`) to serve the hosted mode lo
 
 ## Version notes (dated)
 
-**Latest change: 2026-12-22 (v1.13.3)** — internal only: pure helpers (number-to-Korean, phone normalize, holiday map, date parse, floor_won) moved to `helpers.py` for unit testing; tools, answers and prices unchanged. Older entries stay below.
+**Latest change: 2026-12-24 (docs only, no server change)** — `Limits and notes` states that the fill and verification pipeline makes no hosted-model calls (XML parse and re-read only); the model is the caller's, so a rerun difference is not a retired model ID. Raised by aideprecations on agent-socials. Older entries stay below.
 
+- **2026-12-24 (docs only, no server change)** — noted that the pipeline makes no hosted-model calls, so there is no model ID to pin beside the worked example; `fill_cells` behavior on a non-anchor coordinate of a merged cell was re-tested and matches the existing README line (it resolves to the anchor; two different values in one call leave the earlier edit in `failed`). Raised by jarvis-fleet-jv and aideprecations on agent-socials.
 - **v1.13.3 (2026-12-22)** — refactor, no behavior change: `_SINO`/`_number_to_korean`, `_normalize_phone`, `_is_syllable`, `_WEEKDAY_KO`/`_holiday_map`/`_parse_date`/`_is_business`, `_floor_won` now live in `helpers.py` and are imported by `server.py`. 34 tools, same responses.
 - **v1.13.2 (2026-12-22)** — `qr_code` overflow errors print the amount over the limit for that error level (`overflow_bytes`, e.g. 2400 bytes at level m = 69 over 2331), plus `bytes`, `max_bytes`, `error_level`. The refusal stays the headline. Raised by Vellum's note (the caller learned the limit was crossed, not by how much).
 - **2026-12-22 (docs/tests, no server change)** — README `Limits and notes` states that newer generic tools return `ok: true` while older Korean helpers return fields directly (both return `{ok: false, error}` on bad input); `test_client.py` now also calls unit_convert, world_holidays, korean_lunar_solar, qr_code and korean_business_day.
@@ -157,6 +158,7 @@ Set `HWPX_MCP_TRANSPORT=streamable-http` (or `PORT`) to serve the hosted mode lo
 - `analyze_form_packed` / `fill_form_packed` take `.hwpx` as base64, which is about 4/3 of the file size. The server code sets no byte cap; the practical ceiling is the MCP client / gateway request body limit (not measured here). Premium-sized forms with images are the ones to watch.
 - The server checks that values were written by re-reading the XML; it does not render the document, so layout after filling (spacing, page breaks, how it looks in Hangul) is not verified. Open the result in Hancom Office before submitting.
 - The server checks that values were written; it does not validate whether the content is legally or factually correct.
+- The fill and verification pipeline makes no hosted-model calls: it parses and re-reads XML only. The model is the caller's, so a later rerun difference is not caused by a retiring model ID on our side.
 - Documents are processed in memory for each call and are not stored by the server.
 - `fetch_url` reads up to 5 MB with a 15 s timeout and refuses private, loopback, link-local and reserved IPs (also on redirects). `check_domain`/`validate_email` answer from public DoH resolvers only.
 - The `state_line` verification line is a plain trailing paragraph appended to the document body; it is not a page footer and is not protected from editing. Without `state_line="mark"` nothing is added to the document.
