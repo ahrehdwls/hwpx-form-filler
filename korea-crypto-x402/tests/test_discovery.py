@@ -119,6 +119,26 @@ class TestDiscovery(unittest.TestCase):
         for path in ("/skill.md", "/changelog"):
             self.assertEqual(doc["paths"][path]["get"].get("security"), [])
 
+    def test_trust_pages_and_security_txt(self):
+        for path in ("/about", "/contact", "/privacy", "/terms"):
+            r = self.client.get(path)
+            self.assertEqual(r.status_code, 200, path)
+            self.assertTrue(r.headers["content-type"].startswith("text/html"), path)
+            self.assertIn("KoreaCryptoX402", r.text)
+            self.assertIn("ahrehdwls1@nate.com", self.client.get("/contact").text)
+        sec = self.client.get("/.well-known/security.txt")
+        self.assertEqual(sec.status_code, 200)
+        self.assertIn("Contact: mailto:ahrehdwls1@nate.com", sec.text)
+        self.assertIn("Expires: 2027-12-31T00:00:00Z", sec.text)
+        self.assertIn("Canonical: https://korea-crypto-x402.onrender.com/.well-known/security.txt", sec.text)
+        self.assertIn("/about", self.client.get("/robots.txt").text)
+        self.assertIn("/about", self.client.get("/skill.md").text)
+        doc = self.client.get("/openapi.json").json()
+        for path in ("/about", "/contact", "/privacy", "/terms"):
+            self.assertEqual(doc["paths"][path]["get"].get("security"), [])
+        # 1.0.14: A2A agent-card files are intentionally absent
+        self.assertEqual(self.client.get("/.well-known/agent-card.json").status_code, 404)
+
     def test_paid_probe_still_402(self):
         self.assertEqual(self.client.get("/v1/usdkrw").status_code, 402)
         self.assertEqual(self.client.post("/v1/usdkrw", json={}).status_code, 200)
