@@ -40,6 +40,7 @@ Payment: x402 "exact" scheme, USDC on Base mainnet (eip155:8453). An unpaid POST
 - Agent skill card: GET /skill.md
 - Version history and corrections: GET /changelog
 - About, contact, privacy, terms: GET /about  /contact  /privacy  /terms
+- About, machine-readable (attestation scope, pinned to release): GET /about.json
 - Security contact: GET /.well-known/security.txt
 
 Definitions: premium_pct = korean_krw / usd_krw / global_usd - 1.
