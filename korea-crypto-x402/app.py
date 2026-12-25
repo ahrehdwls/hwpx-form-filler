@@ -84,7 +84,7 @@ def _payment_middleware():
 
 PROMO_DISCOVERY_LINE = "Launch promo: GET /v1/promo (POST calls free while open)."
 CONTACT_EMAIL = "ahrehdwls1@nate.com"
-API_VERSION = "1.0.15"
+API_VERSION = "1.0.16"
 
 app = FastAPI(title="KoreaCryptoX402", version=API_VERSION, description=DESCRIPTION,
               docs_url=None, redoc_url=None, openapi_url=None)
@@ -177,6 +177,10 @@ def _openapi_doc() -> dict:
         "/about.json": {"get": {"summary": "Machine-readable scope of the README attestation statement",
                                 "security": [],
                                 "responses": {"200": {"description": "OK"}}}},
+        "/sitemap.xml": {"get": {"summary": "Public pages (XML sitemap; GET and HEAD)",
+                                 "security": [],
+                                 "responses": {"200": {"description": "OK",
+                                                       "content": {"application/xml": {"schema": {"type": "string"}}}}}}},
         "/contact": {"get": {"summary": "How to reach the operator",
                              "security": [],
                              "responses": {"200": {"description": "OK",
@@ -479,9 +483,25 @@ for _route in ROUTES:
     app.post(_route.path)(_paid_handler(_route.key))
 
 
+SITEMAP_PATHS = ["/", "/about", "/contact", "/privacy", "/terms", "/changelog",
+                 "/skill.md", "/llms.txt", "/openapi.json"]
+
+
+@app.get("/sitemap.xml", include_in_schema=False)
+async def sitemap_xml():
+    base = _base_url()
+    urls = "".join(f"<url><loc>{base}{p}</loc></url>" for p in SITEMAP_PATHS)
+    return Response('<?xml version="1.0" encoding="UTF-8"?>'
+                    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+                    + urls + "</urlset>",
+                    media_type="application/xml",
+                    headers={"Cache-Control": "public, max-age=3600"})
+
+
 @app.get("/robots.txt", include_in_schema=False)
 async def robots_txt():
-    return PlainTextResponse("User-agent: *\nAllow: /\n\n# Agent-readable index: /llms.txt\n# Agent skill card: /skill.md\n# Machine-readable spec: /openapi.json  / .well-known/x402\n# About, contact, privacy, terms: /about  /contact  /privacy  /terms\n")
+    return PlainTextResponse("User-agent: *\nAllow: /\n\n# Agent-readable index: /llms.txt\n# Agent skill card: /skill.md\n# Machine-readable spec: /openapi.json  / .well-known/x402\n# About, contact, privacy, terms: /about  /contact  /privacy  /terms\n"
+                             f"Sitemap: {_base_url()}/sitemap.xml\n")
 
 
 @app.get("/llms.txt")
@@ -623,7 +643,7 @@ async def about_page():
 
 ATTESTATION_SCOPE = {
     "document": "README.md - Limits: Render log receipts",
-    "pinned_to_release": "1.0.15",
+    "pinned_to_release": "1.0.16",
     "pinned_when": "2026-12-26",
     "superseded_by": "the next release (API_VERSION change) or a changes.md entry that says so",
     "signer": "Render's log store - the timestamp on each log line is added by Render, not by this app",
@@ -745,9 +765,35 @@ async def security_txt():
     return PlainTextResponse(text, media_type="text/plain; charset=utf-8")
 
 
+class HeadAsGet:
+    """Answer HEAD on GET routes. FastAPI routes accept only GET, so until 1.0.15
+    a HEAD request on any page returned 405. Rewrite the method to GET inside the
+    chain (paid-path HEAD probes are answered with the 402 quote before this) and
+    send the headers only, as HEAD requires."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http" and scope.get("method", "").upper() == "HEAD":
+            scope = dict(scope)
+            scope["method"] = "GET"
+
+            async def send_headers_only(message):
+                if message["type"] == "http.response.body":
+                    message = dict(message)
+                    message["body"] = b""
+                    message["more_body"] = False
+                await send(message)
+
+            await self.inner(scope, receive, send_headers_only)
+            return
+        await self.inner(scope, receive, send)
+
+
 # ASGI chain, innermost -> outermost:
-#   FastAPI (routes + guard rate limit) -> x402 payment middleware
+#   FastAPI (routes + guard rate limit) -> HeadAsGet -> x402 payment middleware
 #   -> PromoMiddleware (free window bypass) -> DirectoryProbeMiddleware (402 quote)
-_paid_app = _middleware_cls(app, routes=_routes, server=_server)
+_paid_app = _middleware_cls(HeadAsGet(app), routes=_routes, server=_server)
 app = DirectoryProbeMiddleware(PromoMiddleware(_paid_app, app, PAID_PATHS),
                                paid_paths=PAID_PATHS)
