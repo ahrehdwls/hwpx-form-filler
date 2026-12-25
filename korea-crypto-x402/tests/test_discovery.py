@@ -99,6 +99,26 @@ class TestDiscovery(unittest.TestCase):
         self.assertIn("disclosure", m)
         self.assertIn("promo", m)
 
+    def test_skill_md_and_changelog(self):
+        r = self.client.get("/skill.md")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.headers["content-type"].startswith("text/markdown"))
+        body = r.text
+        self.assertIn("KoreaCryptoX402", body)
+        self.assertIn(app_mod.API_VERSION, body)
+        for route in ROUTES:
+            self.assertIn("POST https://korea-crypto-x402.onrender.com" + route.path, body)
+            self.assertIn("$" + app_mod.cfg.prices[route.key], body)
+        self.assertIn("Launch promo is ACTIVE", body)
+        c = self.client.get("/changelog")
+        self.assertEqual(c.status_code, 200)
+        self.assertTrue(c.headers["content-type"].startswith("text/markdown"))
+        self.assertIn("v" + app_mod.API_VERSION, c.text)
+        self.assertIn("/skill.md", self.client.get("/robots.txt").text)
+        doc = self.client.get("/openapi.json").json()
+        for path in ("/skill.md", "/changelog"):
+            self.assertEqual(doc["paths"][path]["get"].get("security"), [])
+
     def test_paid_probe_still_402(self):
         self.assertEqual(self.client.get("/v1/usdkrw").status_code, 402)
         self.assertEqual(self.client.post("/v1/usdkrw", json={}).status_code, 200)
