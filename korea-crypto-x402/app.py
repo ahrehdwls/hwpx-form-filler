@@ -84,7 +84,7 @@ def _payment_middleware():
 
 PROMO_DISCOVERY_LINE = "Launch promo: GET /v1/promo (POST calls free while open)."
 CONTACT_EMAIL = "ahrehdwls1@nate.com"
-API_VERSION = "1.0.12"
+API_VERSION = "1.0.13"
 
 app = FastAPI(title="KoreaCryptoX402", version=API_VERSION, description=DESCRIPTION,
               docs_url=None, redoc_url=None, openapi_url=None)
@@ -162,6 +162,14 @@ def _openapi_doc() -> dict:
                               "security": [],
                               "responses": {"200": {"description": "OK",
                                                       "content": {"text/plain": {"schema": {"type": "string"}}}}}}},
+        "/skill.md": {"get": {"summary": "Agent skill card (how to call, prices, promo)",
+                              "security": [],
+                              "responses": {"200": {"description": "OK",
+                                                      "content": {"text/markdown": {"schema": {"type": "string"}}}}}}},
+        "/changelog": {"get": {"summary": "Version history and corrections (markdown)",
+                               "security": [],
+                               "responses": {"200": {"description": "OK",
+                                                       "content": {"text/markdown": {"schema": {"type": "string"}}}}}}},
     }
     paths = dict(free_ops)
     for r in ROUTES:
@@ -454,7 +462,7 @@ for _route in ROUTES:
 
 @app.get("/robots.txt", include_in_schema=False)
 async def robots_txt():
-    return PlainTextResponse("User-agent: *\nAllow: /\n\n# Agent-readable index: /llms.txt\n# Machine-readable spec: /openapi.json  / .well-known/x402\n")
+    return PlainTextResponse("User-agent: *\nAllow: /\n\n# Agent-readable index: /llms.txt\n# Agent skill card: /skill.md\n# Machine-readable spec: /openapi.json  / .well-known/x402\n")
 
 
 @app.get("/llms.txt")
@@ -463,6 +471,74 @@ async def llms_txt():
     if not path.exists():
         return JSONResponse({"error": "not_found"}, status_code=404)
     return PlainTextResponse(path.read_text(encoding="utf-8"), media_type="text/plain")
+
+
+@app.get("/skill.md", include_in_schema=False)
+async def skill_md():
+    """Agent skill card: what it is, how to call, prices, current promo, limits."""
+    base = _base_url()
+    promo = _promo_state()
+    lines = [
+        "# KoreaCryptoX402",
+        "",
+        "Korean crypto market data over x402 (USDC on Base). No account, no API key. "
+        f"Version {API_VERSION}. Not financial advice.",
+        "",
+        "## Paid endpoints (POST, JSON body)",
+        "",
+    ]
+    for r in ROUTES:
+        lines.append(f"- POST {base}{r.path} — ${cfg.prices[r.key]} — {r.description}")
+        lines.append(f"  body: {json.dumps(r.example_input, ensure_ascii=False)}")
+    lines += [
+        "",
+        "## Right now",
+        "",
+    ]
+    if promo["active"]:
+        lines.append(f"Launch promo is ACTIVE until {promo['free_until']}: send the same POST "
+                     "with no payment header and it is served free (response carries a \"promo\" "
+                     "object and X-Promo-* headers). GET/HEAD probes of paid paths still return "
+                     "the 402 quote. When the window closes, x402 payment resumes at the prices above.")
+    else:
+        lines.append("Launch promo is not active. An unpaid POST (or GET/HEAD probe of a paid "
+                     "path) returns HTTP 402 with a PAYMENT-REQUIRED header (x402 \"exact\", "
+                     f"USDC on {cfg.network} to {cfg.pay_to}).")
+    lines += [
+        "",
+        "## Free",
+        "",
+        f"- GET {base}/v1/sample — BTC Korea premium only (rate limited)",
+        f"- GET {base}/v1/promo — promo state and prices",
+        f"- GET {base}/v1/pricing — prices and payment network",
+        f"- GET {base}/health — status and version",
+        "",
+        "## Discovery",
+        "",
+        f"- OpenAPI: {base}/openapi.json",
+        f"- x402 fan-out list: {base}/.well-known/x402",
+        f"- x402 V2 manifest: {base}/.well-known/x402.json",
+        f"- Guide: {base}/llms.txt",
+        f"- Changes and corrections: {base}/changelog",
+        "",
+        "## Limits, stated plainly",
+        "",
+        "- Values are read live from public exchange endpoints at request time; each response "
+        "carries fetched_at per leg and snapshot_skew_ms (read-time spread, not trade-time skew; "
+        "see snapshot_skew_scope).",
+        "- Missing legs are reported as null or FELL BACK, never invented.",
+        "- Input: up to 20 coins on the premium endpoint. Nothing is stored.",
+        "",
+    ]
+    return PlainTextResponse("\n".join(lines), media_type="text/markdown; charset=utf-8")
+
+
+@app.get("/changelog", include_in_schema=False)
+async def changelog():
+    path = BASE / "changes.md"
+    if not path.exists():
+        return JSONResponse({"error": "not_found"}, status_code=404)
+    return PlainTextResponse(path.read_text(encoding="utf-8"), media_type="text/markdown; charset=utf-8")
 
 
 # ASGI chain, innermost -> outermost:
