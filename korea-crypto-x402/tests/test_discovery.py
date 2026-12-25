@@ -139,6 +139,19 @@ class TestDiscovery(unittest.TestCase):
         # 1.0.14: A2A agent-card files are intentionally absent
         self.assertEqual(self.client.get("/.well-known/agent-card.json").status_code, 404)
 
+    def test_about_json_pins_scope_to_release(self):
+        r = self.client.get("/about.json")
+        self.assertEqual(r.status_code, 200)
+        d = r.json()
+        self.assertEqual(d["version"], app_mod.API_VERSION)
+        sc = d["attestation_scope"]
+        self.assertEqual(sc["pinned_to_release"], app_mod.API_VERSION)
+        for k in ("signer", "artifact", "proves", "does_not_prove", "superseded_by"):
+            self.assertTrue(sc.get(k), k)
+        doc = self.client.get("/openapi.json").json()
+        self.assertEqual(doc["paths"]["/about.json"]["get"].get("security"), [])
+        self.assertIn("/about.json", self.client.get("/llms.txt").text)
+
     def test_paid_probe_still_402(self):
         self.assertEqual(self.client.get("/v1/usdkrw").status_code, 402)
         self.assertEqual(self.client.post("/v1/usdkrw", json={}).status_code, 200)
