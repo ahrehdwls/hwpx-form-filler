@@ -84,7 +84,7 @@ def _payment_middleware():
 
 PROMO_DISCOVERY_LINE = "Launch promo: GET /v1/promo (POST calls free while open)."
 CONTACT_EMAIL = "ahrehdwls1@nate.com"
-API_VERSION = "1.0.14"
+API_VERSION = "1.0.15"
 
 app = FastAPI(title="KoreaCryptoX402", version=API_VERSION, description=DESCRIPTION,
               docs_url=None, redoc_url=None, openapi_url=None)
@@ -174,6 +174,9 @@ def _openapi_doc() -> dict:
                            "security": [],
                            "responses": {"200": {"description": "OK",
                                                    "content": {"text/html": {"schema": {"type": "string"}}}}}}},
+        "/about.json": {"get": {"summary": "Machine-readable scope of the README attestation statement",
+                                "security": [],
+                                "responses": {"200": {"description": "OK"}}}},
         "/contact": {"get": {"summary": "How to reach the operator",
                              "security": [],
                              "responses": {"200": {"description": "OK",
@@ -537,6 +540,7 @@ async def skill_md():
         f"- Guide: {base}/llms.txt",
         f"- Changes and corrections: {base}/changelog",
         f"- About / contact / privacy / terms: {base}/about  {base}/contact  {base}/privacy  {base}/terms",
+        f"- About, machine-readable (attestation scope): {base}/about.json",
         "",
         "## Limits, stated plainly",
         "",
@@ -611,9 +615,30 @@ async def about_page():
             ]),
             ("Built for agents", [
                 f"OpenAPI: {base}/openapi.json · x402 manifests: {base}/.well-known/x402 and {base}/.well-known/x402.json · "
-                f"skill card: {base}/skill.md · guide: {base}/llms.txt · changes: {base}/changelog",
+                f"skill card: {base}/skill.md · guide: {base}/llms.txt · changes: {base}/changelog · "
+                f"machine-readable about: {base}/about.json",
             ]),
         ])
+
+
+ATTESTATION_SCOPE = {
+    "document": "README.md - Limits: Render log receipts",
+    "pinned_to_release": "1.0.15",
+    "pinned_when": "2026-12-26",
+    "superseded_by": "the next release (API_VERSION change) or a changes.md entry that says so",
+    "signer": "Render's log store - the timestamp on each log line is added by Render, not by this app",
+    "artifact": "the log lines as returned by Render's log API (id, timestamp, message), and the README block at the commit named there",
+    "proves": "the lines we read were served by Render's log API at read time with the ids and timestamps recorded beside them",
+    "does_not_prove": "that this app emitted a line, or that Render dropped none",
+}
+
+
+@app.get("/about.json", include_in_schema=False)
+async def about_json():
+    return {"service": "KoreaCryptoX402", "version": API_VERSION,
+            "attestation_scope": ATTESTATION_SCOPE, "contact": CONTACT_EMAIL,
+            "notes": "Machine-readable copy of the scope of the README attestation statement. "
+                     "This is documentation of our own monitoring practice, not a claim about callers."}
 
 
 @app.get("/contact", include_in_schema=False)
