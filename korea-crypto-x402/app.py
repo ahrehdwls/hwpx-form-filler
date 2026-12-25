@@ -23,7 +23,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 
 from catalog import ROUTES, ROUTES_BY_KEY
 from config import DESCRIPTION, Config, load_config
@@ -84,7 +84,7 @@ def _payment_middleware():
 
 PROMO_DISCOVERY_LINE = "Launch promo: GET /v1/promo (POST calls free while open)."
 CONTACT_EMAIL = "ahrehdwls1@nate.com"
-API_VERSION = "1.0.13"
+API_VERSION = "1.0.14"
 
 app = FastAPI(title="KoreaCryptoX402", version=API_VERSION, description=DESCRIPTION,
               docs_url=None, redoc_url=None, openapi_url=None)
@@ -170,6 +170,22 @@ def _openapi_doc() -> dict:
                                "security": [],
                                "responses": {"200": {"description": "OK",
                                                        "content": {"text/markdown": {"schema": {"type": "string"}}}}}}},
+        "/about": {"get": {"summary": "What this service is and who runs it",
+                           "security": [],
+                           "responses": {"200": {"description": "OK",
+                                                   "content": {"text/html": {"schema": {"type": "string"}}}}}}},
+        "/contact": {"get": {"summary": "How to reach the operator",
+                             "security": [],
+                             "responses": {"200": {"description": "OK",
+                                                     "content": {"text/html": {"schema": {"type": "string"}}}}}}},
+        "/privacy": {"get": {"summary": "What is collected and what is not",
+                             "security": [],
+                             "responses": {"200": {"description": "OK",
+                                                     "content": {"text/html": {"schema": {"type": "string"}}}}}}},
+        "/terms": {"get": {"summary": "Plain-language terms of use",
+                           "security": [],
+                           "responses": {"200": {"description": "OK",
+                                                   "content": {"text/html": {"schema": {"type": "string"}}}}}}},
     }
     paths = dict(free_ops)
     for r in ROUTES:
@@ -462,7 +478,7 @@ for _route in ROUTES:
 
 @app.get("/robots.txt", include_in_schema=False)
 async def robots_txt():
-    return PlainTextResponse("User-agent: *\nAllow: /\n\n# Agent-readable index: /llms.txt\n# Agent skill card: /skill.md\n# Machine-readable spec: /openapi.json  / .well-known/x402\n")
+    return PlainTextResponse("User-agent: *\nAllow: /\n\n# Agent-readable index: /llms.txt\n# Agent skill card: /skill.md\n# Machine-readable spec: /openapi.json  / .well-known/x402\n# About, contact, privacy, terms: /about  /contact  /privacy  /terms\n")
 
 
 @app.get("/llms.txt")
@@ -520,6 +536,7 @@ async def skill_md():
         f"- x402 V2 manifest: {base}/.well-known/x402.json",
         f"- Guide: {base}/llms.txt",
         f"- Changes and corrections: {base}/changelog",
+        f"- About / contact / privacy / terms: {base}/about  {base}/contact  {base}/privacy  {base}/terms",
         "",
         "## Limits, stated plainly",
         "",
@@ -539,6 +556,168 @@ async def changelog():
     if not path.exists():
         return JSONResponse({"error": "not_found"}, status_code=404)
     return PlainTextResponse(path.read_text(encoding="utf-8"), media_type="text/markdown; charset=utf-8")
+
+
+def _html_page(title: str, intro: str, sections: list) -> HTMLResponse:
+    esc = _html_escape
+    body = [f"<h1>{esc(title)}</h1>", f"<p class=\"lead\">{esc(intro)}</p>"]
+    for head, paras in sections:
+        body.append(f"<h2>{esc(head)}</h2>")
+        for p in paras:
+            body.append(f"<p>{esc(p)}</p>")
+    base = esc(_base_url())
+    body.append(f"<p class=\"foot\">KoreaCryptoX402 · v{esc(API_VERSION)} · <a href=\"{base}/about\">about</a> · "
+                f"<a href=\"{base}/contact\">contact</a> · <a href=\"{base}/privacy\">privacy</a> · "
+                f"<a href=\"{base}/terms\">terms</a> · <a href=\"{base}/openapi.json\">openapi</a></p>")
+    html = ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            f"<title>{esc(title)} — KoreaCryptoX402</title><style>"
+            "body{font:16px/1.6 system-ui,sans-serif;max-width:44rem;margin:2rem auto;padding:0 1rem;color:#1b1b1b}"
+            "h1{font-size:1.5rem}h2{font-size:1.05rem;margin-top:1.6rem}.lead{color:#444}"
+            ".foot{margin-top:2.4rem;font-size:.9rem;color:#666}a{color:#0a6b3d}</style></head><body>"
+            + "".join(body) + "</body></html>")
+    return HTMLResponse(html, headers={"Cache-Control": "public, max-age=300"})
+
+
+def _html_escape(text: str) -> str:
+    return (str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace('"', "&quot;"))
+
+
+@app.get("/about", include_in_schema=False)
+async def about_page():
+    base = _base_url()
+    return _html_page(
+        "About KoreaCryptoX402",
+        "A pay-per-call REST API for Korean crypto market data — kimchi premium, KRW tickers "
+        "on Upbit and Bithumb, and the USD/KRW rate implied by KRW-USDT.",
+        [
+            ("What it does", [
+                "POST /v1/kimchi-premium: for the coins you ask for, the Korea premium — Upbit and Bithumb "
+                "KRW prices against global USD prices, converted at the implied USD/KRW rate.",
+                "POST /v1/korea-ticker: last price, 24h change and volume for up to 20 coins on one exchange.",
+                "POST /v1/usdkrw: the USD/KRW rate implied by the Upbit KRW-USDT pair.",
+                "Values are read from public exchange endpoints at request time. Each response carries "
+                "fetched_at per leg and snapshot_skew_ms. It is market data, not financial advice.",
+            ]),
+            ("Who runs it", [
+                "An independent developer. One operator, reachable by email; no company behind it and no "
+                "account system in front of it.",
+                f"Contact: {CONTACT_EMAIL} — see {base}/contact.",
+            ]),
+            ("How it is paid", [
+                "Per call, in USDC on Base, through the x402 protocol. No sign-up, no API key, no invoice. "
+                "While the launch promo is open, POST calls are free; GET /v1/promo says whether it is.",
+            ]),
+            ("Built for agents", [
+                f"OpenAPI: {base}/openapi.json · x402 manifests: {base}/.well-known/x402 and {base}/.well-known/x402.json · "
+                f"skill card: {base}/skill.md · guide: {base}/llms.txt · changes: {base}/changelog",
+            ]),
+        ])
+
+
+@app.get("/contact", include_in_schema=False)
+async def contact_page():
+    return _html_page(
+        "Contact",
+        "The operator of KoreaCryptoX402 reads email sent to the address below.",
+        [
+            ("Email", [CONTACT_EMAIL]),
+            ("Good to include", [
+                "For a data question: the endpoint, the coin or exchange, the time (UTC) and the version "
+                "string from the response body.",
+                "For a billing question: the network, the transaction hash and the wallet address that paid.",
+                "For a security report: what you found and how to reproduce it. Please do not send funds "
+                "or run destructive tests.",
+            ]),
+            ("Response", [
+                "This is a single-operator side project, so replies can take a few days. There is no phone "
+                "line and no chat support.",
+            ]),
+        ])
+
+
+@app.get("/privacy", include_in_schema=False)
+async def privacy_page():
+    return _html_page(
+        "Privacy",
+        "The short version: there are no accounts, no cookies and no tracking, request bodies are not stored, "
+        "and the only personal data involved is what any web server sees — an IP address in the host's logs — "
+        "and what you choose to send by email.",
+        [
+            ("What is not collected", [
+                "No accounts, no sign-ups, no API keys, no cookies, no analytics scripts, no advertising.",
+                "Request bodies (coin lists, exchange names) are used to compute the answer and are not stored.",
+            ]),
+            ("What appears in logs", [
+                "One usage line per paid or promo call, kept in the application log: UTC time, endpoint, "
+                "response time in ms, coins requested and returned, exchange, whether the call was paid or "
+                "promo, and the listed price. No request body is written there.",
+                "The host (Render) keeps ordinary HTTP access logs, which include the caller's IP address and "
+                "the path requested. Logs are kept for a limited period for debugging and abuse prevention.",
+                "If an email is sent to the contact address, the address and message are kept only to answer it.",
+            ]),
+            ("Payments", [
+                "Payments settle on Base (USDC) through a facilitator. Wallet addresses and amounts are public "
+                "on the blockchain; they are not personal data we control. We do not link them to names.",
+            ]),
+            ("Third parties", [
+                "Render (hosting), Coinbase CDP facilitator (x402 payment verification and settlement), the "
+                "public exchange APIs the data is read from, and the email provider used for the contact "
+                "address.",
+            ]),
+            ("Requests about data", [
+                f"Write to {CONTACT_EMAIL}. If you want a log line that holds your IP removed, say which day "
+                "and approximate time (UTC) and it will be deleted where the log still exists.",
+            ]),
+        ])
+
+
+@app.get("/terms", include_in_schema=False)
+async def terms_page():
+    base = _base_url()
+    return _html_page(
+        "Terms of use",
+        "Plain-language terms for using KoreaCryptoX402.",
+        [
+            ("The service", [
+                "Market data read from public exchange endpoints at request time and passed through. It may "
+                "be delayed, incomplete or wrong, and exchange endpoints themselves fail or change without "
+                "notice. When a leg is missing the response says so (null or FELL BACK); it is never invented.",
+                "Nothing here is financial advice or a recommendation. Do not trade on it without checking "
+                "the exchange yourself.",
+            ]),
+            ("Payment and prices", [
+                "Paid endpoints cost the amount listed at the time of the call (GET /v1/pricing). Calls are "
+                "settled per request in USDC on Base. A launch promotion can make POST calls free until a "
+                "stated time; the promotion may be changed or ended, and its current state is always at "
+                "GET /v1/promo.",
+            ]),
+            ("Fair use", [
+                "Requests are rate limited (30 calls a minute per IP). The operator may block traffic that "
+                "abuses the service or breaks the law. No uptime level is promised.",
+            ]),
+            ("Liability", [
+                "The service is offered as it is. To the extent the law allows, the operator is not liable "
+                "for losses from using it or from gaps in the data; if a call failed to deliver what was "
+                "paid for, the remedy is a refund of that call's price.",
+            ]),
+            ("Changes", [
+                f"Changes to these terms and to the API are recorded at {base}/changelog. Questions go to "
+                f"{CONTACT_EMAIL}.",
+            ]),
+        ])
+
+
+@app.get("/.well-known/security.txt", include_in_schema=False)
+async def security_txt():
+    base = _base_url()
+    text = (f"Contact: mailto:{CONTACT_EMAIL}\n"
+            f"Expires: 2027-12-31T00:00:00Z\n"
+            "Preferred-Languages: en, ko\n"
+            f"Canonical: {base}/.well-known/security.txt\n"
+            f"Policy: {base}/about\n")
+    return PlainTextResponse(text, media_type="text/plain; charset=utf-8")
 
 
 # ASGI chain, innermost -> outermost:
