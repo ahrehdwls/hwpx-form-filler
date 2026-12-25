@@ -152,6 +152,30 @@ class TestDiscovery(unittest.TestCase):
         self.assertEqual(doc["paths"]["/about.json"]["get"].get("security"), [])
         self.assertIn("/about.json", self.client.get("/llms.txt").text)
 
+    def test_head_on_get_routes(self):
+        # v1.0.16: HEAD answers like GET without a body (was 405 on every page)
+        for path in ("/about", "/about.json", "/changelog", "/skill.md", "/terms",
+                     "/v1/pricing", "/v1/sample", "/v1/promo", "/llms.txt",
+                     "/robots.txt", "/sitemap.xml", "/health"):
+            h = self.client.head(path)
+            self.assertEqual(h.status_code, 200, path)
+            self.assertEqual(h.content, b"", path)
+            g = self.client.get(path)
+            self.assertEqual(h.headers.get("content-type"), g.headers.get("content-type"), path)
+            if path != "/health":
+                self.assertEqual(int(h.headers["content-length"]), len(g.content), path)
+        self.assertEqual(self.client.head("/no-such-page").status_code, 404)
+
+    def test_sitemap_xml(self):
+        r = self.client.get("/sitemap.xml")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.headers["content-type"].startswith("application/xml"))
+        self.assertIn("<loc>https://korea-crypto-x402.onrender.com/about</loc>", r.text)
+        self.assertIn("Sitemap: https://korea-crypto-x402.onrender.com/sitemap.xml",
+                      self.client.get("/robots.txt").text)
+        doc = self.client.get("/openapi.json").json()
+        self.assertEqual(doc["paths"]["/sitemap.xml"]["get"].get("security"), [])
+
     def test_paid_probe_still_402(self):
         self.assertEqual(self.client.get("/v1/usdkrw").status_code, 402)
         self.assertEqual(self.client.post("/v1/usdkrw", json={}).status_code, 200)
