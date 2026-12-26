@@ -51,6 +51,9 @@ ROUTES: list[PaidRoute] = [
             "fetched_at stamps when each venue leg (fx/upbit/bithumb/global) was "
             "read and snapshot_skew_ms is the largest gap between them (read times "
             "only, not exchange trade times; snapshot_skew_scope says so beside it). "
+            "Beside the read clocks, each coin carries venue_at (the venues' own clocks: "
+            "Upbit trade_timestamp, OKX ticker ts; null for Bithumb, which publishes no "
+            "trade clock), venue_skew_ms and venue_clocks saying what each clock is. "
             "For crypto traders and agents watching Korea. Public endpoints, no key, "
             "not financial advice."
         ),
@@ -61,13 +64,16 @@ ROUTES: list[PaidRoute] = [
             "ok": True, "as_of": "2026-12-21T23:22:19Z", "usd_krw": 1357.0,
             "coins": [{"coin": "BTC", "upbit_krw": 61105000.0, "bithumb_krw": 61180000.0,
                        "global_usd": 45047.8, "global_source": "okx:USDT",
+                       "venue_at": {"upbit": "2026-12-26T02:27:14.961Z", "bithumb": None,
+                                    "global": "2026-12-26T02:27:16.063Z"}, "venue_skew_ms": 1102,
                        "premium_pct_upbit": -0.04, "premium_pct_bithumb": 0.08,
                        "upbit_vs_bithumb_pct": -0.12}],
             "fetched_at": {"fx": "2026-12-21T23:22:18.412Z", "upbit": "2026-12-21T23:22:18.905Z",
                            "bithumb": {"BTC": "2026-12-21T23:22:19.204Z"},
                            "global": {"BTC": "2026-12-21T23:22:19.633Z"}},
             "snapshot_skew_ms": 1221,
-            "snapshot_skew_scope": "fetched_at and snapshot_skew_ms are measured on this server's read times only (when each venue leg answered); exchange trade timestamps are not in this response, so snapshot_skew_ms is not trade-time skew",
+            "snapshot_skew_scope": "fetched_at and snapshot_skew_ms are measured on this server's read times only (when each venue leg answered); the venues' own clocks are printed separately in coins[].venue_at (see venue_clocks), and snapshot_skew_ms does not include them",
+            "venue_clocks": {"upbit": "trade_timestamp — the time of the last trade at that price, as Upbit publishes it", "bithumb": "null on purpose: Bithumb's public ticker carries only `date`, which its docs define as the time the API was called, not a trade or price clock", "global": "okx:USDT = OKX ticker ts, that venue's ticker snapshot time (its docs do not call it the last trade time); coingecko:USD = last_updated_at; coinbase:USD has no timestamp in its spot response (null)"},
         },
         output_schema=_obj({
             "ok": {"type": "boolean"}, "as_of": {"type": "string"},
@@ -75,6 +81,7 @@ ROUTES: list[PaidRoute] = [
             "coins": {"type": "array", "items": {"type": "object"}},
             "fetched_at": {"type": "object"}, "snapshot_skew_ms": {"type": "integer"},
             "snapshot_skew_scope": {"type": "string"},
+            "venue_clocks": {"type": "object"}, "venue_skew_scope": {"type": "string"},
             "price_unit": {"type": "string"}, "note": {"type": "string"},
             "promo": {"type": "object"},
         }),
@@ -96,7 +103,8 @@ ROUTES: list[PaidRoute] = [
         output_example={
             "ok": True, "as_of": "2026-12-21T23:22:19Z", "exchange": "upbit",
             "coins": [{"coin": "BTC", "krw": 61105000.0, "change_24h_pct": -3.16,
-                       "volume_24h_krw": 102856175708}],
+                       "volume_24h_krw": 102856175708,
+                       "trade_at": "2026-12-26T02:27:14.961Z"}],
         },
         output_schema=_obj({
             "ok": {"type": "boolean"}, "as_of": {"type": "string"},
