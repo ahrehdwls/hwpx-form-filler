@@ -50,6 +50,20 @@ def _iso(ts):
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(ts)) + ".%03dZ" % int((ts % 1) * 1000)
 
 
+def _ms(value):
+    """Venue millisecond epoch -> int, or None if missing/unusable."""
+    try:
+        v = int(float(value))
+        return v if v > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _iso_ms(ms):
+    """Venue millisecond epoch -> ISO-8601 UTC with milliseconds (None passes through)."""
+    return _iso(ms / 1000.0) if ms else None
+
+
 def _timed(fn, coin):
     """Call fn(coin) and stamp the moment its answer arrived."""
     result = fn(coin)
@@ -95,6 +109,7 @@ def upbit_ticker(coins):
             "krw": row["trade_price"],
             "change_24h_pct": round(row.get("signed_change_rate", 0) * 100, 3),
             "volume_24h_krw": round(row.get("acc_trade_price_24h", 0)),
+            "trade_at_ms": _ms(row.get("trade_timestamp")),
         }
     return out
 
@@ -124,7 +139,8 @@ def global_usd(coin):
         j = _get("https://www.okx.com/api/v5/market/ticker?instId=%s-USDT" % coin)
         last = float(j["data"][0]["last"])
         if last > 0:
-            return {"usd": last, "source": "okx:USDT"}
+            return {"usd": last, "source": "okx:USDT",
+                    "venue_at_ms": _ms(j["data"][0].get("ts")), "venue_clock": "okx ticker ts"}
     except (urllib.error.HTTPError, urllib.error.URLError, ValueError, KeyError, TypeError,
             IndexError, TimeoutError):
         pass
@@ -139,10 +155,14 @@ def global_usd(coin):
     cid = COINGECKO_IDS.get(coin)
     if cid:
         try:
-            j = _get("https://api.coingecko.com/api/v3/simple/price?ids=%s&vs_currencies=usd" % cid)
+            j = _get("https://api.coingecko.com/api/v3/simple/price?ids=%s&vs_currencies=usd"
+                     "&include_last_updated_at=true" % cid)
             amt = float(j[cid]["usd"])
             if amt > 0:
-                return {"usd": amt, "source": "coingecko:USD"}
+                lu = _ms(j[cid].get("last_updated_at"))
+                return {"usd": amt, "source": "coingecko:USD",
+                        "venue_at_ms": lu * 1000 if lu else None,
+                        "venue_clock": "coingecko last_updated_at"}
         except (urllib.error.HTTPError, urllib.error.URLError, ValueError, KeyError, TypeError,
                 TimeoutError):
             pass
@@ -158,6 +178,8 @@ def usdkrw_rate():
         if u and u.get("krw", 0) > 0:
             out["usdt_krw_upbit"] = u["krw"]
             t_implied = time.time()
+            if u.get("trade_at_ms"):
+                out["usdt_trade_at"] = _iso_ms(u["trade_at_ms"])
     except (urllib.error.HTTPError, urllib.error.URLError, ValueError, TimeoutError):
         pass
     try:
@@ -220,7 +242,8 @@ def korea_ticker(data=None):
                     pass
         except (urllib.error.URLError, TimeoutError) as exc:
             raise UpstreamError(f"upbit unreachable: {exc}") from None
-        rows = [{"coin": c, **up[c]} if c in up else {"coin": c, "error": "no KRW market on upbit"}
+        rows = [{"coin": c, **{k: v for k, v in up[c].items() if k != "trade_at_ms"},
+                 "trade_at": _iso_ms(up[c].get("trade_at_ms"))} if c in up else {"coin": c, "error": "no KRW market on upbit"}
                 for c in coins]
     else:
         rows = []
@@ -229,7 +252,11 @@ def korea_ticker(data=None):
     if not any("krw" in r for r in rows):
         raise UpstreamError("no requested coin has a KRW market on " + ex)
     return {"ok": True, "as_of": _now(), "exchange": ex, "coins": rows,
-            "source": f"{ex} public ticker", "disclaimer": DISCLAIMER}
+            "source": f"{ex} public ticker",
+            "trade_at_note": ("trade_at is the exchange's own last-trade timestamp where it publishes one "
+                              "(Upbit trade_timestamp); Bithumb's public ticker carries no trade clock, "
+                              "so its rows have no trade_at"),
+            "disclaimer": DISCLAIMER}
 
 
 def kimchi_premium(data=None):
@@ -276,6 +303,13 @@ def kimchi_premium(data=None):
         if g:
             row["global_usd"] = g["usd"]
             row["global_source"] = g["source"]
+        # The venues' own clocks, where a venue publishes one (see venue_clocks).
+        # Bithumb's public ticker has no trade clock, so its slot stays null.
+        u_ms = u.get("trade_at_ms") if u else None
+        g_ms = g.get("venue_at_ms") if g else None
+        row["venue_at"] = {"upbit": _iso_ms(u_ms), "bithumb": None, "global": _iso_ms(g_ms)}
+        both = [m for m in (u_ms, g_ms) if m]
+        row["venue_skew_ms"] = (max(both) - min(both)) if len(both) == 2 else None
         if g:
             if u:
                 row["premium_pct_upbit"] = round((u["krw"] / rate / g["usd"] - 1) * 100, 2)
@@ -310,11 +344,20 @@ def kimchi_premium(data=None):
                 "(fx/upbit/bithumb/global) is when each leg was read, snapshot_skew_ms their max gap "
                 "(read times only, not exchange trade times — see snapshot_skew_scope)")
     skew_scope = ("fetched_at and snapshot_skew_ms are measured on this server's read times only"
-                  " (when each venue leg answered); exchange trade timestamps are not in this response,"
-                  " so snapshot_skew_ms is not trade-time skew")
+                  " (when each venue leg answered); the venues' own clocks are printed separately in"
+                  " coins[].venue_at (see venue_clocks), and snapshot_skew_ms does not include them")
+    venue_clocks = {
+        "upbit": "trade_timestamp — the time of the last trade at that price, as Upbit publishes it",
+        "bithumb": "null on purpose: Bithumb's public ticker carries only `date`, which its docs define as the time the API was called, not a trade or price clock",
+        "global": "okx:USDT = OKX ticker ts, that venue's ticker snapshot time (its docs do not call it the last trade time); coingecko:USD = last_updated_at; coinbase:USD has no timestamp in its spot response (null)",
+    }
+    venue_skew_scope = ("venue_skew_ms is coins[].venue_at upbit vs global in milliseconds for that coin, present only"
+                        " when both venues published a clock (null otherwise); the two clocks are defined in venue_clocks"
+                        " and are not the same clock as snapshot_skew_ms")
     return {
         "ok": True, "as_of": _now(), "usd_krw": rate, "fx": fx, "coins": rows,
         "fetched_at": fetched_at, "snapshot_skew_ms": skew_ms, "snapshot_skew_scope": skew_scope,
+        "venue_clocks": venue_clocks, "venue_skew_scope": venue_skew_scope,
         "price_unit": unit,
         "disclaimer": DISCLAIMER,
     }
