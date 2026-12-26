@@ -82,9 +82,17 @@ def _payment_middleware():
     return PaymentMiddlewareASGI, routes, server
 
 
-PROMO_DISCOVERY_LINE = "Launch promo: GET /v1/promo (POST calls free while open)."
+def _promo_discovery_line() -> str:
+    """Sentence carried in every 402 quote so a GET-only client learns that POST is free (v1.0.18)."""
+    if cfg.free_until:
+        return (f"Launch promo: POST calls are free without payment until {cfg.free_until}, "
+                f"then x402 payment applies; live state at GET /v1/promo.")
+    return "POST calls need x402 payment; prices and state: GET /v1/pricing."
+
+
+PROMO_DISCOVERY_LINE = _promo_discovery_line()
 CONTACT_EMAIL = "ahrehdwls1@nate.com"
-API_VERSION = "1.0.17"
+API_VERSION = "1.0.18"
 
 app = FastAPI(title="KoreaCryptoX402", version=API_VERSION, description=DESCRIPTION,
               docs_url=None, redoc_url=None, openapi_url=None)
@@ -647,13 +655,14 @@ async def about_page():
 
 ATTESTATION_SCOPE = {
     "document": "README.md - Limits: Render log receipts",
-    "pinned_to_release": "1.0.17",
+    "pinned_to_release": "1.0.18",
     "pinned_when": "2026-12-26",
     "superseded_by": "the next release (API_VERSION change) or a changes.md entry that says so",
     "signer": "Render's log store - the timestamp on each log line is added by Render, not by this app",
     "artifact": "the log lines as returned by Render's log API (id, timestamp, message), and the README block at the commit named there",
     "proves": "the lines we read were served by Render's log API at read time with the ids and timestamps recorded beside them",
     "does_not_prove": "that this app emitted a line, or that Render dropped none",
+    "schema_note": "pinned_to_release names the release, not a frozen schema: fields may be added within a release; every response body stamps version (since 1.0.12) and every change is listed in /changes.md.",
 }
 
 
