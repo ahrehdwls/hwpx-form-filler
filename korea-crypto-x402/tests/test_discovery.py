@@ -146,7 +146,7 @@ class TestDiscovery(unittest.TestCase):
         self.assertEqual(d["version"], app_mod.API_VERSION)
         sc = d["attestation_scope"]
         self.assertEqual(sc["pinned_to_release"], app_mod.API_VERSION)
-        for k in ("signer", "artifact", "proves", "does_not_prove", "superseded_by"):
+        for k in ("signer", "artifact", "proves", "does_not_prove", "superseded_by", "schema_note"):
             self.assertTrue(sc.get(k), k)
         doc = self.client.get("/openapi.json").json()
         self.assertEqual(doc["paths"]["/about.json"]["get"].get("security"), [])
