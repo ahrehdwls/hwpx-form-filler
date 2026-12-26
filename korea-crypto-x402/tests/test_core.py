@@ -83,8 +83,40 @@ class TestSnapshotStamps(unittest.TestCase):
         self.assertGreaterEqual(r["snapshot_skew_ms"], 0)
         self.assertLess(r["snapshot_skew_ms"], 60000)
         self.assertIn("read times only", r["snapshot_skew_scope"])
-        self.assertIn("not trade-time skew", r["snapshot_skew_scope"])
+        self.assertIn("does not include them", r["snapshot_skew_scope"])
         self.assertIn("snapshot_skew_scope", r["price_unit"])
+        # Venue clocks sit beside the read-time stamps, null where a venue gives none.
+        for row in r["coins"]:
+            self.assertEqual(set(row["venue_at"]), {"upbit", "bithumb", "global"})
+            self.assertIsNone(row["venue_at"]["bithumb"])
+        self.assertIn("called", r["venue_clocks"]["bithumb"])
+        self.assertIn("venue_at", r["venue_skew_scope"])
+
+    @mock.patch.object(core, "global_usd", side_effect=lambda c: {"usd": 100.0, "source": "okx:USDT",
+                                                                   "venue_at_ms": 1798251976000})
+    @mock.patch.object(core, "bithumb_ticker", side_effect=lambda c: {"krw": 139000.0, "change_24h_pct": 1.0})
+    @mock.patch.object(core, "upbit_ticker", side_effect=lambda cs: {c: {"krw": 140000.0, "change_24h_pct": 2.0,
+                                                                        "trade_at_ms": 1798251970000} for c in cs})
+    @mock.patch.object(core, "usdkrw_rate", side_effect=lambda: {"usd_krw": 1350.0, "source": "test",
+                                                                  "fetched_at": "2026-12-23T05:00:00.000Z"})
+    def test_venue_clocks_are_printed_per_coin(self, *_):
+        r = core.kimchi_premium({"coins": ["BTC"]})
+        row = r["coins"][0]
+        self.assertRegex(row["venue_at"]["upbit"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$")
+        self.assertRegex(row["venue_at"]["global"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$")
+        self.assertEqual(row["venue_skew_ms"], 6000)
+
+    @mock.patch.object(core, "global_usd", side_effect=lambda c: {"usd": 100.0, "source": "coinbase:USD"})
+    @mock.patch.object(core, "bithumb_ticker", side_effect=lambda c: {"krw": 139000.0, "change_24h_pct": 1.0})
+    @mock.patch.object(core, "upbit_ticker", side_effect=lambda cs: {c: {"krw": 140000.0, "change_24h_pct": 2.0,
+                                                                        "trade_at_ms": 1798251970000} for c in cs})
+    @mock.patch.object(core, "usdkrw_rate", side_effect=lambda: {"usd_krw": 1350.0, "source": "test",
+                                                                  "fetched_at": "2026-12-23T05:00:00.000Z"})
+    def test_venue_skew_null_when_only_one_clock(self, *_):
+        r = core.kimchi_premium({"coins": ["BTC"]})
+        row = r["coins"][0]
+        self.assertIsNone(row["venue_at"]["global"])
+        self.assertIsNone(row["venue_skew_ms"])
 
 
 class TestKoreaTicker(unittest.TestCase):
