@@ -78,6 +78,14 @@ class TestPromoWindow(unittest.TestCase):
         self.assertEqual(r.status_code, 402)
         self.assertFalse(app_mod._promo_state()["active"])
 
+    def test_402_quote_names_post_and_free_date(self):
+        # v1.0.18: a GET-only reader of the 402 sees that POST is free, until when
+        r = self.client.get("/v1/kimchi-premium")
+        self.assertEqual(r.status_code, 402)
+        desc = r.json()["resource"]["description"]
+        self.assertIn("POST calls are free without payment until 2099-01-01T00:00:00Z", desc)
+        self.assertNotIn("GET /v1/promo (POST calls free while open)", desc)
+
     def test_probe_still_402_during_promo(self):
         r = self.client.get("/v1/kimchi-premium")
         self.assertEqual(r.status_code, 402)
