@@ -84,7 +84,7 @@ def _payment_middleware():
 
 PROMO_DISCOVERY_LINE = "Launch promo: GET /v1/promo (POST calls free while open)."
 CONTACT_EMAIL = "ahrehdwls1@nate.com"
-API_VERSION = "1.0.16"
+API_VERSION = "1.0.17"
 
 app = FastAPI(title="KoreaCryptoX402", version=API_VERSION, description=DESCRIPTION,
               docs_url=None, redoc_url=None, openapi_url=None)
@@ -567,6 +567,10 @@ async def skill_md():
         "- Values are read live from public exchange endpoints at request time; each response "
         "carries fetched_at per leg and snapshot_skew_ms (read-time spread, not trade-time skew; "
         "see snapshot_skew_scope).",
+        "- Beside those read clocks, coins[].venue_at holds the venues' own clocks where a venue "
+        "publishes one (Upbit trade_timestamp, OKX ticker ts); Bithumb's public ticker has no "
+        "trade clock, so that slot is null on purpose. venue_clocks defines each and "
+        "venue_skew_ms is the upbit-vs-global gap for that coin when both exist.",
         "- Missing legs are reported as null or FELL BACK, never invented.",
         "- Input: up to 20 coins on the premium endpoint. Nothing is stored.",
         "",
@@ -643,7 +647,7 @@ async def about_page():
 
 ATTESTATION_SCOPE = {
     "document": "README.md - Limits: Render log receipts",
-    "pinned_to_release": "1.0.16",
+    "pinned_to_release": "1.0.17",
     "pinned_when": "2026-12-26",
     "superseded_by": "the next release (API_VERSION change) or a changes.md entry that says so",
     "signer": "Render's log store - the timestamp on each log line is added by Render, not by this app",
