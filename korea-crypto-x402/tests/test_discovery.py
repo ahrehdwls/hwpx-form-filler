@@ -162,8 +162,12 @@ class TestDiscovery(unittest.TestCase):
             self.assertEqual(h.content, b"", path)
             g = self.client.get(path)
             self.assertEqual(h.headers.get("content-type"), g.headers.get("content-type"), path)
-            if path != "/health":
+            # Static pages must match byte for byte; /v1/sample and /health are live reads
+            # whose price digits can change between the HEAD and the GET.
+            if path not in ("/health", "/v1/sample"):
                 self.assertEqual(int(h.headers["content-length"]), len(g.content), path)
+            else:
+                self.assertGreater(int(h.headers["content-length"]), 0, path)
         self.assertEqual(self.client.head("/no-such-page").status_code, 404)
 
     def test_sitemap_xml(self):
